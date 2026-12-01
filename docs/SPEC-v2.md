@@ -10,6 +10,7 @@ Built as specified, with these differences:
 - **Market hours** use the 9:30–16:00 New York rule plus what the data says (no daily bar today means a holiday; half an hour without trades means an early close). The clock endpoint isn't called.
 - **Crosshair in pixel mode** is a text column from the top of the chart down to the line, where the image is empty anyway, so hovering never re-sends an image.
 - **Images** alternate between two ids per view, so a new chart is on screen before the old one is deleted.
+- **Crypto price and cadence:** crypto shows the bid/ask midpoint, refreshed every 5 s. Measured on 2026-12-01 over two minutes, only 2 of the 12 demo coins traded on Alpaca's crypto venue (LTC's last trade was 2.7 hours old), while every coin's quote kept moving. Stocks still show the last trade. Both are options: `price = { stocks = "trade", crypto = "mid" }` and `refresh.crypto`.
 - **Not yet verified in a real Kitty or Ghostty window:** the escape sequences match the protocol and the placeholders reach the terminal intact (tested through Neovim's own terminal), but the drawn image itself has only been checked as a PNG.
 
 ---

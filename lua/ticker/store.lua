@@ -232,8 +232,17 @@ local function fetch_quotes()
     end
     backoff = 0
 
+    -- show the bid/ask midpoint where configured; stocks only while the market is open,
+    -- so the official close stays on screen overnight
+    local kind = M.provider.crypto and "crypto" or "stocks"
+    local use_mid = cfg.options.price[kind] == "mid" and live()
+
     local moved = false
     for sym, nq in pairs(q) do
+      nq.last = nq.price
+      if use_mid and nq.mid then
+        nq.price = nq.mid
+      end
       local old = M.quotes[sym]
       if old and old.price ~= nq.price then
         M.flash[sym] = nq.price > old.price and "up" or "down"
@@ -312,7 +321,7 @@ function M.step()
     return
   end
 
-  local every = M.provider.interval or cfg.options.refresh.live
+  local every = M.provider.interval or (M.provider.crypto and cfg.options.refresh.crypto) or cfg.options.refresh.live
   if M.provider.session and not M.market_open() then
     every = cfg.options.refresh.closed
   end

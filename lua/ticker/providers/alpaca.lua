@@ -32,7 +32,19 @@ local function num(x)
   return type(x) == "number" and x == x and x > -math.huge and x < math.huge and x or nil
 end
 
+-- Halfway between the best bid and ask, when the quote is usable: both sides present, not crossed,
+-- and a spread under 5% of the price (anything wider is a stale or broken quote).
+function M.midpoint(quote)
+  local bid, ask = num(quote.bp), num(quote.ap)
+  if not (bid and ask) or bid <= 0 or ask < bid then
+    return nil
+  end
+  local mid = (bid + ask) / 2
+  return (ask - bid) / mid <= 0.05 and mid or nil
+end
+
 -- Quotes from a snapshots response: stocks are keyed by symbol at the top level, crypto under "snapshots".
+-- `price` is the last trade and `t` its time; `mid` is the bid/ask midpoint, which the store may show instead.
 function M.parse_snapshots(body, list, crypto)
   local snaps = crypto and body.snapshots or body
   local out = {}
@@ -50,6 +62,7 @@ function M.parse_snapshots(body, list, crypto)
       if price then
         out[sym] = {
           price = price,
+          mid = M.midpoint(tbl(s.latestQuote)),
           t = time.parse(trade.t) or time.parse(minute.t) or time.parse(day.t),
           open = num(day.o),
           high = num(day.h),

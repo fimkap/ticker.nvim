@@ -39,6 +39,15 @@ function M.check()
     h.info "No Alpaca key: showing the live crypto demo, which needs none"
     h.info "For stocks: :Ticker connect, or set TICKER_ALPACA_KEY_ID and TICKER_ALPACA_SECRET"
   end
+  if cfg.provider ~= "sim" then
+    local kind = creds and "stocks" or "crypto"
+    local price = cfg.price[kind] == "mid" and "bid/ask midpoint" or "last trade"
+    if kind == "stocks" and cfg.price.stocks == "mid" then
+      price = price .. " in market hours, last trade otherwise"
+    end
+    local every = kind == "stocks" and cfg.refresh.live or cfg.refresh.crypto
+    h.info(("Live %s price: %s, updated every %d s while a view is open"):format(kind, price, every))
+  end
 
   local store = require "ticker.store"
   if store.running() then

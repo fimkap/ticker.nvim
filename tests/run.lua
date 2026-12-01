@@ -95,6 +95,48 @@ local cq = alpaca.parse_snapshots(crypto_body, { "BTC/USD" }, true)
 eq("crypto price", cq["BTC/USD"] and cq["BTC/USD"].price, 59660.7)
 eq("crypto under snapshots", next(alpaca.parse_snapshots(crypto_body, { "BTC/USD" }, false)), nil)
 
+eq("midpoint", alpaca.midpoint { bp = 100, ap = 101 }, 100.5)
+eq("midpoint needs both sides", alpaca.midpoint { bp = 100 }, nil)
+eq("midpoint rejects a zero bid", alpaca.midpoint { bp = 0, ap = 101 }, nil)
+eq("midpoint rejects a crossed quote", alpaca.midpoint { bp = 102, ap = 101 }, nil)
+eq("midpoint rejects a wide spread", alpaca.midpoint { bp = 90, ap = 110 }, nil)
+local eth_body = {
+  snapshots = {
+    ["ETH/USD"] = {
+      latestTrade = { p = 1708.5, t = "2026-12-01T12:00:00Z" },
+      latestQuote = { bp = 1706.89, ap = 1707.5, t = "2026-12-01T12:04:00Z" },
+    },
+  },
+}
+local eth = alpaca.parse_snapshots(eth_body, { "ETH/USD" }, true)["ETH/USD"]
+eq("parse keeps the last trade as the price", eth and eth.price, 1708.5)
+eq("parse adds the midpoint", eth and eth.mid, (1706.89 + 1707.5) / 2)
+eq("parse keeps the trade time", eth and eth.t, time.utc(2026, 12, 1, 12, 0, 0))
+eq("no quote, no midpoint", cq["BTC/USD"] and cq["BTC/USD"].mid, nil)
+
+---------------------------------------------------------------- config
+
+local config = require "ticker.config"
+local opts = config.setup {}
+eq("crypto price defaults to mid", opts.price.crypto, "mid")
+eq("stock price defaults to trade", opts.price.stocks, "trade")
+eq("crypto refresh default", opts.refresh.crypto, 5)
+opts = config.setup { price = "trade" }
+eq("one string sets both prices", opts.price.stocks .. "," .. opts.price.crypto, "trade,trade")
+opts = config.setup { price = { stocks = "mid" } }
+eq("price merges per kind", opts.price.stocks .. "," .. opts.price.crypto, "mid,mid")
+local warned
+local real_notify = vim.notify
+vim.notify = function(msg)
+  warned = msg
+end
+opts = config.setup { price = { crypto = "bid" }, refresh = { crypto = 1 } }
+vim.notify = real_notify
+eq("a bad price falls back", opts.price.crypto, "mid")
+check("a bad price warns", warned and warned:find("price.crypto", 1, true) ~= nil, warned)
+eq("crypto refresh has a floor", opts.refresh.crypto, 5)
+config.setup {}
+
 -- three New York days of 30-minute bars with pre-market and after-hours, keep the last session's regular hours
 local bars = { t = {}, c = {} }
 for day = 0, 2 do
@@ -303,6 +345,57 @@ check("store keeps running for the sidebar", store.running())
 require("ticker.sidebar").close()
 vim.wait(100)
 check("store stops when nothing is open", not store.running())
+
+---------------------------------------------------------------- live price: midpoint or last trade
+
+-- One fetch through the store with a fake Alpaca provider; `open` stands in for market hours.
+local function live_price(kind, sym, quote, setup_opts, open)
+  ticker.setup(vim.tbl_extend("force", { provider = "sim", renderer = "blocks" }, setup_opts))
+  local p = alpaca.new(kind)
+  p.quotes = function(_, _, cb)
+    cb(nil, { [sym] = vim.deepcopy(quote) })
+  end
+  p.bars = function(_, _, _, cb)
+    cb(nil, {})
+  end
+  store.provider, store.list = p, { sym }
+  local market_open = store.market_open
+  store.market_open = function()
+    return open
+  end
+  store.refresh_now()
+  store.step()
+  store.market_open = market_open
+  return store.quotes[sym] or {}
+end
+
+local btc = { price = 61179.76, mid = 61202.25, t = os.time() }
+local lq = live_price("crypto", "BTC/USD", btc, {})
+eq("crypto shows the midpoint by default", lq.price, 61202.25)
+eq("the last trade is kept beside it", lq.last, 61179.76)
+eq(
+  "crypto can show the last trade",
+  live_price("crypto", "BTC/USD", btc, { price = { crypto = "trade" } }).price,
+  61179.76
+)
+eq(
+  "no usable quote falls back to the trade",
+  live_price("crypto", "BTC/USD", { price = 1, t = os.time() }, {}).price,
+  1
+)
+local aapl = { price = 231.1, mid = 231.15, t = os.time() }
+eq("stocks show the last trade by default", live_price("stocks", "AAPL", aapl, {}, true).price, 231.1)
+eq(
+  "stocks can show the midpoint in session",
+  live_price("stocks", "AAPL", aapl, { price = { stocks = "mid" } }, true).price,
+  231.15
+)
+eq(
+  "stocks show the last trade after hours",
+  live_price("stocks", "AAPL", aapl, { price = { stocks = "mid" } }, false).price,
+  231.1
+)
+ticker.setup { provider = "sim", renderer = "blocks" }
 
 ---------------------------------------------------------------- report
 
