@@ -1,0 +1,544 @@
+-- The sidebar: a split beside your code with the watchlist as rows and the selected symbol's chart below.
+-- It never takes focus on its own: opening it keeps you where you were, and mouse clicks hand focus back.
+local api = vim.api
+local volt = require "volt"
+local S = require "ticker.state"
+local store = require "ticker.store"
+local draw = require "ticker.ui.draw"
+local chart = require "ticker.ui.chart"
+local ui = require "ticker.ui"
+local fmt = require "ticker.format"
+local cfg = require "ticker.config"
+
+local M = {}
+local SB = S.side
+local hl, push, spread, strw = draw.hl, draw.push, draw.spread, draw.strw
+local PAD = { " " } -- one column of margin on each side; the hl is filled in per draw
+
+local function valid()
+  return SB.buf and api.nvim_buf_is_valid(SB.buf) and SB.win and api.nvim_win_is_valid(SB.win)
+end
+M.is_open = valid
+
+function M.redraw(what)
+  if not valid() then
+    return
+  end
+  what = what or {}
+  if what.flash then
+    volt.redraw(SB.buf, "list")
+  else
+    volt.redraw(SB.buf, "all")
+  end
+end
+
+local function pad()
+  return { PAD[1], hl(nil) }
+end
+
+local function view()
+  return store.view(S.sym, S.period, SB.cw)
+end
+
+local function cross(v)
+  local col = vim.g.nvmark_hovered == "sbchart" and SB.hover_col or SB.cursor
+  if col and v then
+    return math.max(1, math.min(v.n, col))
+  end
+end
+
+-- Run a mouse action and give focus back to the window the user was in.
+-- Volt calls actions from vim.on_key, before Neovim moves the cursor into the clicked window.
+local function from_mouse(fn)
+  return function()
+    local from = api.nvim_get_current_win()
+    fn()
+    if from ~= SB.win then
+      vim.schedule(function()
+        if api.nvim_win_is_valid(from) and api.nvim_get_current_win() == SB.win then
+          api.nvim_set_current_win(from)
+        end
+      end)
+    end
+  end
+end
+
+---------------------------------------------------------------- head
+
+function M.head()
+  local P = draw.palette()
+  local title = store.mode == "demo" and "Crypto" or "Watchlist"
+  local right = draw.status(store, true)
+  right[#right + 1] = pad()
+  return { spread({ pad(), { title, hl(P.dim, nil, true) } }, right, SB.W), {} }
+end
+
+---------------------------------------------------------------- rows
+
+local row_actions = {}
+local function row_action(sym)
+  row_actions[sym] = row_actions[sym]
+    or {
+      click = from_mouse(function()
+        ui.select(sym)
+      end),
+      hover = { id = "sbrow_" .. sym, redraw = "list" },
+    }
+  return row_actions[sym]
+end
+
+local function row(sym, widths)
+  local P = draw.palette()
+  local info, q = store.info[sym], store.quotes[sym]
+  local sel = sym == S.sym
+  local bg = sel and P.selected or vim.g.nvmark_hovered == "sbrow_" .. sym and P.card_hover or P.bg
+  local act = row_action(sym)
+  local d, pct = store.day_change(sym)
+  local c = d and (d >= 0 and P.up or P.down) or P.faint
+  local price = q and fmt.price(q.price) or "—"
+  local change = pct and ((d >= 0 and "▲ " or "▼ ") .. ("%.2f%%"):format(math.abs(pct))) or ""
+  local flash = store.flash[sym]
+  local price_fg = flash == "up" and P.up or flash == "down" and P.down or (q and P.text or P.faint)
+
+  local line = {}
+  push(line, sel and "▎" or " ", hl(P.accent, bg), act)
+  push(line, info.label, hl(sel and P.accent or P.text, bg, true), act)
+  -- right side: [sparkline]  price  change
+  local right_w = (widths.spark > 0 and widths.spark + 2 or 0) + widths.price + 2 + 8
+  push(line, string.rep(" ", math.max(1, SB.W - 2 - strw(info.label) - right_w)), hl(nil, bg), act)
+  if widths.spark > 0 then
+    local series = store.day_series(sym)
+    push(
+      line,
+      series and draw.spark(series, widths.spark) or string.rep(" ", widths.spark),
+      hl(draw.mix(c, bg, 30), bg),
+      act
+    )
+    push(line, "  ", hl(nil, bg), act)
+  end
+  push(line, string.rep(" ", widths.price - strw(price)), hl(nil, bg), act)
+  push(line, price, hl(price_fg, bg), act)
+  push(line, string.rep(" ", 2 + 8 - strw(change)), hl(nil, bg), act)
+  push(line, change, hl(c, bg), act)
+  push(line, " ", hl(nil, bg), act)
+  return line
+end
+
+function M.list()
+  local price_w, name_w = 1, 1
+  for _, sym in ipairs(store.list) do
+    local q = store.quotes[sym]
+    price_w = math.max(price_w, strw(q and fmt.price(q.price) or "—"))
+    name_w = math.max(name_w, strw(store.info[sym].label))
+  end
+  -- a sparkline when the sidebar is wide enough for one of at least 6 columns
+  local room = SB.W - 2 - name_w - (price_w + 10) - 3
+  local widths = { price = price_w, spark = room >= 6 and math.min(8, room) or 0 }
+  local lines = {}
+  for _, sym in ipairs(store.list) do
+    lines[#lines + 1] = row(sym, widths)
+  end
+  return lines
+end
+
+---------------------------------------------------------------- detail
+
+function M.detail()
+  local P = draw.palette()
+  local info = store.info[S.sym]
+  local q = store.quotes[S.sym]
+  local v = view()
+  local col = cross(v)
+  local val = v and (col and v.vals[col] or v.vals[v.n]) or (q and q.price)
+
+  local lines = {
+    {},
+    { pad(), { string.rep("─", SB.cw), hl(P.rule) } },
+    {},
+    spread({ pad(), { info.name, hl(P.text, nil, true) } }, { { info.label, hl(P.dim) }, pad() }, SB.W),
+  }
+
+  -- the price in block digits when they fit, else in bold text
+  local digits = draw.big(val and fmt.plain(val) or "--.--")
+  local price_hl = hl(col and P.accent or (val and P.text or P.faint))
+  if strw(digits[1]) <= SB.cw then
+    for i = 1, 3 do
+      lines[4 + i] = { pad(), { digits[i], price_hl } }
+    end
+  else
+    lines[5] = { pad(), { val and fmt.price(val) or "—", hl(col and P.accent or P.text, nil, true) } }
+    lines[6], lines[7] = {}, {}
+  end
+
+  local badge_line = { pad() }
+  if v and val then
+    local d = val - v.ref
+    local c = d >= 0 and P.up or P.down
+    local badge = (" %s %s  %.2f%% "):format(
+      d >= 0 and "▲" or "▼",
+      fmt.price(math.abs(d), val),
+      v.ref ~= 0 and math.abs(d / v.ref * 100) or 0
+    )
+    push(badge_line, badge, hl(c, draw.tint(c, 0.14), true))
+    local caption = col and store.point_label(v, col, S.period) or store.caption(S.period)
+    if strw(badge) + 2 + strw(caption) <= SB.cw then
+      push(badge_line, "  " .. caption, hl(P.dim))
+    end
+  end
+  lines[8] = badge_line
+  return lines
+end
+
+---------------------------------------------------------------- chart
+
+local chart_action = {
+  hover = {
+    id = "sbchart",
+    redraw = { "detail", "chart" },
+    callback = function()
+      SB.hover_col = math.max(1, math.min(SB.cw, vim.fn.getmousepos().column - 1))
+    end,
+  },
+  click = from_mouse(function()
+    SB.cursor = SB.hover_col
+  end),
+}
+
+function M.chart()
+  local P = draw.palette()
+  local v = view()
+  local lines = chart.lines("side", {
+    v = v,
+    H = SB.H,
+    cw = SB.cw,
+    col = cross(v),
+    action = chart_action,
+    message = store.status.state == "auth" and "Key rejected" or "Loading…",
+  })
+  for _, line in ipairs(lines) do
+    table.insert(line, 1, pad())
+  end
+
+  -- the first and last times under the chart
+  local axis = { pad() }
+  if v then
+    local per = store.periods[S.period]
+    local a, b
+    if v.session then
+      a, b = store.time_label(v.session[1], "hm"), store.time_label(v.session[2], "hm")
+    else
+      local kind = per.key == "1D" and "hm" or per.axis == "wd" and "wd_md" or per.point
+      a, b = store.time_label(v.times[1], kind), store.time_label(v.times[v.n], kind)
+    end
+    axis = spread({ pad(), { a, hl(P.faint) } }, { { b, hl(P.faint) }, pad() }, SB.W)
+  end
+  lines[#lines + 1] = axis
+  lines[#lines + 1] = {}
+  return lines
+end
+
+---------------------------------------------------------------- periods
+
+local period_actions = {}
+for k = 1, #store.periods do
+  period_actions[k] = {
+    click = from_mouse(function()
+      ui.set_period(k)
+    end),
+    hover = { id = "sbperiod" .. k, redraw = "periods" },
+  }
+end
+
+function M.periods()
+  local P = draw.palette()
+  local n = #store.periods
+  local slot = math.floor(SB.cw / n)
+  local line = { pad() }
+  for k = 1, n do
+    local key = store.periods[k].key
+    local active = k == S.period
+    local label = active and (" " .. key .. " ") or key
+    local w = strw(label)
+    local left = math.floor((slot - w) / 2)
+    local group = active and hl(P.accent, draw.tint(P.accent, 0.16), true)
+      or hl(vim.g.nvmark_hovered == "sbperiod" .. k and P.text or P.dim)
+    push(line, string.rep(" ", left), hl(nil), period_actions[k])
+    push(line, label, group, period_actions[k])
+    push(line, string.rep(" ", slot - w - left), hl(nil), period_actions[k])
+  end
+  return { line }
+end
+
+---------------------------------------------------------------- foot
+
+function M.foot()
+  local P = draw.palette()
+  local left = { pad(), { store.provider.label, hl(P.faint) } }
+  local right = store.mode == "demo" and { { "c", hl(P.dim) }, { " connect", hl(P.faint) }, pad() }
+    or { { "⏎", hl(P.dim) }, { " board", hl(P.faint) }, pad() }
+  return { {}, spread(left, right, SB.W) }
+end
+
+---------------------------------------------------------------- building
+
+local function measure()
+  SB.W = api.nvim_win_get_width(SB.win)
+  SB.cw = SB.W - 2
+  local fixed = 2 + #store.list + 8 + 2 + 1 + 2 -- head, rows, detail, axis + gap, periods, foot
+  local H = math.min(14, api.nvim_win_get_height(SB.win) - fixed)
+  SB.H = H >= 3 and H or 0
+end
+
+local function layout()
+  local L = {
+    { name = "head", lines = M.head },
+    { name = "list", lines = M.list },
+    { name = "detail", lines = M.detail },
+  }
+  if SB.H > 0 then
+    L[#L + 1] = { name = "chart", lines = M.chart }
+  end
+  L[#L + 1] = { name = "periods", lines = M.periods }
+  L[#L + 1] = { name = "foot", lines = M.foot }
+  return L
+end
+
+local function build()
+  measure()
+  vim.bo[SB.buf].modifiable = true
+  api.nvim_buf_clear_namespace(SB.buf, SB.ns, 0, -1)
+  volt.gen_data { { buf = SB.buf, layout = layout(), xpad = 0, ns = SB.ns } }
+  volt.run(SB.buf, { h = require("volt.state")[SB.buf].h, w = SB.W })
+  SB.size = SB.W .. "x" .. api.nvim_win_get_height(SB.win)
+end
+
+local function clear_hover()
+  vim.g.nvmark_hovered = nil
+  local st = SB.buf and require("volt.state")[SB.buf]
+  if st then
+    st.hovered_extmarks = nil
+  end
+end
+
+local function cleanup()
+  store.unsubscribe "sidebar"
+  chart.release "side"
+  if SB.key_ns then
+    vim.on_key(nil, SB.key_ns)
+  end
+  pcall(api.nvim_del_augroup_by_name, "TickerSidebar")
+  local hovered = vim.g.nvmark_hovered
+  if type(hovered) == "string" and hovered:sub(1, 2) == "sb" then
+    vim.g.nvmark_hovered = nil
+  end
+  SB.buf, SB.win, SB.cursor, SB.hover_col = nil, nil, nil, nil
+end
+
+local function window_options(win)
+  local wo = vim.wo[win]
+  wo.winfixwidth = true
+  wo.winfixbuf = true
+  wo.wrap = false
+  wo.number = false
+  wo.relativenumber = false
+  wo.cursorline = false
+  wo.cursorcolumn = false
+  wo.signcolumn = "no"
+  wo.foldcolumn = "0"
+  wo.statuscolumn = ""
+  wo.list = false
+  wo.spell = false
+  wo.colorcolumn = ""
+  wo.fillchars = "eob: "
+  wo.scrolloff = 0
+  wo.sidescrolloff = 0
+  wo.winbar = ""
+end
+
+function M.restyle()
+  if valid() then
+    draw.window_hl(SB.ns)
+    M.redraw()
+  end
+end
+
+local function set_keys()
+  local function map(lhs, fn)
+    vim.keymap.set("n", lhs, fn, { buffer = SB.buf, nowait = true })
+  end
+  local function cycle(step)
+    return function()
+      ui.cycle(step)
+    end
+  end
+  local function move(step)
+    return function()
+      clear_hover()
+      local v = view()
+      if v then
+        SB.cursor = math.max(1, math.min(v.n, (SB.cursor or v.n) + step))
+        volt.redraw(SB.buf, { "detail", "chart" })
+      end
+    end
+  end
+
+  map("j", cycle(1))
+  map("k", cycle(-1))
+  map("<Down>", cycle(1))
+  map("<Up>", cycle(-1))
+  map("<Tab>", cycle(1))
+  map("<S-Tab>", cycle(-1))
+  for k = 1, #store.periods do
+    map(tostring(k), function()
+      ui.set_period(k)
+    end)
+  end
+  map("H", function()
+    ui.set_period(S.period - 1)
+  end)
+  map("L", function()
+    ui.set_period(S.period + 1)
+  end)
+  map("h", move(-1))
+  map("l", move(1))
+  map("<CR>", function()
+    require("ticker.board").open()
+  end)
+  map("c", function()
+    require("ticker").connect()
+  end)
+  map("R", store.refresh_now)
+  map("q", M.close)
+  map("<Esc>", function()
+    if SB.cursor then
+      SB.cursor = nil
+      volt.redraw(SB.buf, { "detail", "chart" })
+    else
+      vim.cmd "wincmd p"
+    end
+  end)
+end
+
+local function autocmds()
+  local group = api.nvim_create_augroup("TickerSidebar", {})
+  api.nvim_create_autocmd("WinClosed", {
+    group = group,
+    pattern = tostring(SB.win),
+    once = true,
+    callback = function()
+      vim.schedule(cleanup)
+    end,
+  })
+  -- rebuild when the window changes size: Volt fixes section heights at build time
+  api.nvim_create_autocmd({ "WinResized", "VimResized" }, {
+    group = group,
+    callback = function()
+      vim.schedule(function()
+        if valid() and SB.size ~= api.nvim_win_get_width(SB.win) .. "x" .. api.nvim_win_get_height(SB.win) then
+          build()
+        end
+      end)
+    end,
+  })
+  -- don't leave the sidebar behind as the only window when you quit the last code window of its tab
+  api.nvim_create_autocmd("QuitPre", {
+    group = group,
+    callback = function()
+      if
+        not valid()
+        or api.nvim_get_current_win() == SB.win
+        or api.nvim_win_get_tabpage(SB.win) ~= api.nvim_get_current_tabpage()
+      then
+        return
+      end
+      local others = 0
+      for _, win in ipairs(api.nvim_tabpage_list_wins(0)) do
+        if win ~= SB.win and api.nvim_win_get_config(win).relative == "" then
+          others = others + 1
+        end
+      end
+      if others <= 1 then
+        pcall(api.nvim_win_close, SB.win, true)
+      end
+    end,
+  })
+end
+
+local function on_data(what)
+  if not valid() then
+    return
+  end
+  if what.reset then
+    ui.ensure_selection()
+    return build()
+  end
+  M.redraw(what)
+end
+
+function M.open()
+  if valid() then
+    return
+  end
+  store.init()
+  ui.ensure_selection()
+  draw.set_palette()
+  ui.watch_theme()
+
+  local o = cfg.options.sidebar
+  SB.ns = api.nvim_create_namespace "ticker_sidebar"
+  SB.key_ns = api.nvim_create_namespace "ticker_sidebar_keys"
+  SB.buf = api.nvim_create_buf(false, true)
+  vim.bo[SB.buf].bufhidden = "wipe"
+  pcall(api.nvim_buf_set_name, SB.buf, "Ticker")
+  SB.win = api.nvim_open_win(SB.buf, false, {
+    split = o.side == "left" and "left" or "right",
+    win = -1,
+    width = o.width,
+  })
+  window_options(SB.win)
+  draw.window_hl(SB.ns)
+  api.nvim_win_set_hl_ns(SB.win, SB.ns)
+
+  build()
+  require("volt.events").add(SB.buf)
+  set_keys()
+  autocmds()
+
+  -- moving the mouse out of the sidebar clears its hover state
+  local mouse_move = vim.keycode "<MouseMove>"
+  vim.on_key(function(key)
+    if key ~= mouse_move or not valid() then
+      return
+    end
+    local hovered = vim.g.nvmark_hovered
+    if type(hovered) == "string" and hovered:sub(1, 2) == "sb" and vim.fn.getmousepos().winid ~= SB.win then
+      vim.schedule(function()
+        clear_hover()
+        M.redraw()
+      end)
+    end
+  end, SB.key_ns)
+
+  store.subscribe("sidebar", on_data)
+  store.want(S.sym, S.period)
+end
+
+function M.close()
+  if valid() then
+    if #api.nvim_tabpage_list_wins(0) == 1 then
+      -- never close the last window: give the editor an empty one first
+      api.nvim_open_win(api.nvim_create_buf(true, false), true, { split = "left", win = SB.win })
+    end
+    api.nvim_win_close(SB.win, true)
+  end
+end
+
+function M.toggle()
+  if valid() then
+    M.close()
+  else
+    M.open()
+  end
+end
+
+return M

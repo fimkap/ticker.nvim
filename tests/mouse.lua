@@ -1,0 +1,104 @@
+-- Mouse behaviour needs Neovim's event loop, so this runs as a startup script, not with -l:
+--   nvim --headless --clean -c "luafile tests/mouse.lua"     (tests/run.sh runs it)
+-- Results go to $TICKER_MOUSE_OUT (or stdout) and Neovim exits with 0 when everything passed.
+local env = dofile(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h") .. "/env.lua")
+local api = vim.api
+local results, ok_all = {}, true
+
+local function check(name, cond, detail)
+  ok_all = ok_all and cond and true or false
+  results[#results + 1] = (cond and "ok   " or "FAIL ") .. name .. (detail and (" (" .. tostring(detail) .. ")") or "")
+end
+
+local function finish()
+  local out = table.concat(results, "\n") .. "\n"
+  local path = vim.env.TICKER_MOUSE_OUT
+  if path then
+    local f = io.open(path, "w")
+    f:write(out)
+    f:close()
+  else
+    io.stdout:write(out)
+  end
+  vim.cmd(ok_all and "qa!" or "cq!")
+end
+
+vim.o.columns, vim.o.lines = 140, 50
+vim.cmd "enew"
+api.nvim_win_set_height(0, vim.o.lines - 2)
+local main = api.nvim_get_current_win()
+require("ticker").setup { provider = "sim", renderer = "blocks" }
+local S, store = require "ticker.state", require "ticker.store"
+require("ticker").sidebar()
+
+local steps = {
+  function()
+    check("sidebar open without focus", api.nvim_get_current_win() == main)
+    -- hover the QQQ row: the 2nd symbol, on buffer line 4
+    local pos = api.nvim_win_get_position(S.side.win)
+    S.qqq = { pos[1] + 3, pos[2] + 4 }
+    api.nvim_input_mouse("move", "", "", 0, S.qqq[1], S.qqq[2])
+  end,
+  function()
+    check("hovering a row marks it", vim.g.nvmark_hovered == "sbrow_QQQ", vim.g.nvmark_hovered)
+    api.nvim_input_mouse("left", "press", "", 0, S.qqq[1], S.qqq[2])
+    api.nvim_input_mouse("left", "release", "", 0, S.qqq[1], S.qqq[2])
+  end,
+  function()
+    check("clicking a row selects it", S.sym == "QQQ", S.sym)
+    check("focus goes back to the code window", api.nvim_get_current_win() == main, api.nvim_get_current_win())
+    -- move away: the hover highlight clears
+    api.nvim_input_mouse("move", "", "", 0, 5, 5)
+  end,
+  function()
+    check("leaving clears the hover", vim.g.nvmark_hovered == nil, vim.g.nvmark_hovered)
+    -- click the 5Y period
+    local pos = api.nvim_win_get_position(S.side.win)
+    local buf_line
+    for _, m in ipairs(api.nvim_buf_get_extmarks(S.side.buf, S.side.ns, 0, -1, { details = true })) do
+      local text = table.concat(vim.tbl_map(function(c)
+        return c[1]
+      end, m[4].virt_text or {}))
+      if text:find "5Y" and text:find "1D" then
+        buf_line = m[2]
+      end
+    end
+    local slot = math.floor(S.side.cw / 6)
+    S.p5 = { pos[1] + buf_line, pos[2] + 1 + 5 * slot + 2 }
+    api.nvim_input_mouse("left", "press", "", 0, S.p5[1], S.p5[2])
+    api.nvim_input_mouse("left", "release", "", 0, S.p5[1], S.p5[2])
+  end,
+  function()
+    check("clicking a period selects it", S.period == 6, S.period)
+    -- keyboard: enter the sidebar and use j
+    api.nvim_set_current_win(S.side.win)
+    api.nvim_feedkeys("j", "xt", false)
+  end,
+  function()
+    check("j selects the next symbol", S.sym == "NVDA", S.sym)
+    api.nvim_feedkeys("q", "xt", false)
+  end,
+  function()
+    check("q closes the sidebar", not (S.side.win and api.nvim_win_is_valid(S.side.win)))
+    check("feed stops", not store.running())
+    finish()
+  end,
+}
+
+local i = 0
+local function run()
+  i = i + 1
+  local ok, err = pcall(steps[i])
+  if not ok then
+    check("step " .. i, false, err)
+    return finish()
+  end
+  if i < #steps then
+    vim.defer_fn(run, 250)
+  end
+end
+vim.defer_fn(run, 800)
+vim.defer_fn(function()
+  check("finished in time", false)
+  finish()
+end, 15000)

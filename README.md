@@ -1,0 +1,115 @@
+# ticker.nvim
+
+A market board and sidebar for Neovim, built with [Volt](https://github.com/nvzone/volt).
+
+- **Board:** a centred float with one symbol's chart, a period slider (1D to 5Y), key stats and a grid of cards.
+- **Sidebar:** a split beside your code with the watchlist as rows and the selected symbol's chart below. It never takes focus by itself, and mouse clicks hand focus back to your code.
+- **Live data with your own key:** stocks come from [Alpaca](https://alpaca.markets) with your free API key. Without a key, Ticker shows live crypto prices, which Alpaca serves without one.
+- **Pixel charts** in terminals that speak the Kitty graphics protocol (Kitty, Ghostty): an anti-aliased curve over a gradient, drawn in Lua. Other terminals get charts made of text blocks.
+- **Theme-aware:** colours come from your base46 theme (NvChad) or your highlight groups, and follow theme changes.
+
+## Requirements
+
+- Neovim 0.10 or newer (pixel charts need 0.12)
+- [nvzone/volt](https://github.com/nvzone/volt)
+- `curl`
+- For pixel charts: Kitty or Ghostty, `termguicolors` on, and `ambiwidth=single`
+
+## Install
+
+With [lazy.nvim](https://github.com/folke/lazy.nvim):
+
+```lua
+{
+  "fimkap/ticker.nvim",
+  dependencies = { "nvzone/volt" },
+  cmd = "Ticker",
+  keys = {
+    { "<leader>tk", function() require("ticker").toggle() end, desc = "Ticker board" },
+    { "<leader>ts", function() require("ticker").sidebar() end, desc = "Ticker sidebar" },
+  },
+  opts = {},
+}
+```
+
+Nothing runs until you open a view: no timers and no network.
+
+## Use
+
+| Command | What it does |
+|---|---|
+| `:Ticker` | Toggle the board |
+| `:Ticker sidebar` | Toggle the sidebar |
+| `:Ticker connect` | Enter your Alpaca key for live stocks |
+| `:Ticker disconnect` | Remove the saved key and go back to the crypto demo |
+| `:Ticker refresh` | Fetch everything now |
+| `:checkhealth ticker` | Where the key was found, the feed's state, and which chart renderer is active |
+
+Keys in the board: `1`–`6` or `H` / `L` pick the period, `h` / `l` move the crosshair, `Tab` / `S-Tab` change symbol, `s` toggles the sidebar, `c` connects, `R` refreshes, `q` closes.
+
+Keys in the sidebar (after `<C-w>l`): `j` / `k` change symbol, `1`–`6` pick the period, `h` / `l` move the crosshair, `Enter` opens the board, `q` closes, `Esc` goes back to your code.
+
+The mouse works in both: hover the chart to inspect it, click cards, rows and periods.
+
+## Data and your key
+
+Ticker never ships an API key. You use your own, as with AI plugins.
+
+- **No key:** live crypto from Alpaca's public crypto data, around the clock.
+- **With a key:** your stock watchlist, live from Alpaca's free IEX feed. A free account at [app.alpaca.markets](https://app.alpaca.markets) works; paper-trading keys are enough.
+- **Simulated:** `provider = "sim"` for offline work and screenshots.
+
+Ticker looks for a key in this order:
+
+1. Environment variables `TICKER_ALPACA_KEY_ID` and `TICKER_ALPACA_SECRET` (Alpaca's own `APCA_API_KEY_ID` and `APCA_API_SECRET_KEY` work too).
+2. The macOS Keychain. To store the key there, run each line and paste the value when asked:
+   ```sh
+   security add-generic-password -s ticker.nvim -a alpaca-key-id -w
+   security add-generic-password -s ticker.nvim -a alpaca-secret -w
+   ```
+3. `stdpath("data")/ticker/credentials.json`, which `:Ticker connect` writes. Ticker creates it readable only by you (mode 600) and refuses to read it if others can.
+
+**How often it fetches:** quotes every 15 seconds while a view is open and the market is open (crypto: always), every 30 minutes while the stock market is closed, and never when no view is open. The watchlist costs one request per update and the day's charts one request every 5 minutes. Rate limits back off up to 5 minutes, and the header turns amber with the time of the last good update.
+
+**What the free feed means:** IEX is one exchange, so prices can differ from the consolidated price by a few cents, and the volume shown is IEX's share only (labelled `VOLUME · IEX`). Index values aren't in the free tier, so the default watchlist uses the SPY and QQQ funds for the S&P 500 and Nasdaq 100.
+
+## Configure
+
+These are the defaults:
+
+```lua
+require("ticker").setup {
+  provider = "auto", -- "auto": stocks with your key, else live crypto; "sim": simulated prices
+  stocks = { "SPY", "QQQ", "NVDA", "AAPL", "MSFT", "GOOGL", "AMZN", "META", "TSLA", "TSM", "AMD", "AVGO" },
+  crypto = { "BTC/USD", "ETH/USD", "SOL/USD", "XRP/USD", "DOGE/USD", "LTC/USD",
+             "AVAX/USD", "LINK/USD", "DOT/USD", "UNI/USD", "AAVE/USD", "BCH/USD" },
+  alpaca = { feed = "iex" },                -- "sip" needs a paid plan
+  refresh = { live = 15, closed = 1800 },   -- seconds
+  renderer = "auto",                        -- "auto" | "blocks" | "kitty"
+  board = { max_width = 100 },
+  sidebar = { width = 34, side = "right" },
+}
+```
+
+A watchlist entry can carry a display name: `{ "SPY", name = "S&P 500" }`.
+
+## Security and privacy
+
+- Keys never appear in a process list, a URL or a log: curl reads the URL and headers from stdin.
+- Requests are HTTPS only (`--proto =https`), with certificate checks on, to fixed Alpaca hosts.
+- Text from the network is stripped of control characters before it is shown, and nothing from the network goes into a terminal escape sequence.
+- Prices are cached under `stdpath("cache")/ticker` so views paint instantly; `:checkhealth ticker` never prints a key.
+
+## Development
+
+```sh
+./tests/run.sh                                                           # unit, view and mouse tests, headless
+nvim --headless --clean -l scripts/render.lua out.html sim               # render the views to HTML
+nvim --headless --clean -l scripts/render.lua out.html demo              # the same with live crypto prices
+```
+
+The renders lay each Kitty image over its placeholder cells, so pixel charts can be checked without Kitty. Design notes are in [docs/SPEC-v1.md](docs/SPEC-v1.md) and [docs/SPEC-v2.md](docs/SPEC-v2.md).
+
+## License
+
+GPL-3.0, the same as Volt.

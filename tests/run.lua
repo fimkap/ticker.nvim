@@ -1,0 +1,305 @@
+-- Headless tests: nvim --headless --clean -l tests/run.lua
+-- Set XDG_DATA_HOME and XDG_CACHE_HOME to a temporary folder so tests never touch your real keys or cache
+-- (tests/run.sh does this).
+local env = dofile(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h") .. "/env.lua")
+package.path = env.root .. "/tests/?.lua;" .. package.path
+
+local api = vim.api
+local passed, failed = 0, {}
+
+local function check(name, cond, detail)
+  if cond then
+    passed = passed + 1
+  else
+    failed[#failed + 1] = name .. (detail and (": " .. tostring(detail)) or "")
+  end
+end
+
+local function eq(name, got, want)
+  check(name, got == want, ("got %s, want %s"):format(vim.inspect(got), vim.inspect(want)))
+end
+
+---------------------------------------------------------------- time
+
+local time = require "ticker.time"
+eq("parse Z", time.parse "2026-12-01T05:00:00Z", time.utc(2026, 12, 1, 5, 0, 0))
+eq("parse nanoseconds", time.parse "2026-11-30T23:49:23.402914211Z", time.utc(2026, 11, 30, 23, 49, 23))
+eq("parse offset", time.parse "2025-06-24T16:00:00-04:00", time.utc(2025, 6, 24, 20, 0, 0))
+eq("parse junk", time.parse "yesterday", nil)
+eq("utc epoch", time.utc(1970, 1, 1), 0)
+eq("utc leap day", time.utc(2024, 2, 29) - time.utc(2024, 2, 28), 86400)
+
+-- DST in 2026: starts Sunday March 8 at 7:00 UTC, ends Sunday November 1 at 6:00 UTC
+eq("EST before DST", time.ny_offset(time.utc(2026, 3, 8, 6, 59)), -5 * 3600)
+eq("EDT after DST", time.ny_offset(time.utc(2026, 3, 8, 7, 0)), -4 * 3600)
+eq("EDT before end", time.ny_offset(time.utc(2026, 11, 1, 5, 59)), -4 * 3600)
+eq("EST after end", time.ny_offset(time.utc(2026, 11, 1, 6, 0)), -5 * 3600)
+
+local open, close, wd = time.session(time.utc(2026, 12, 1, 18, 0)) -- Tuesday 13:00 New York
+eq("session open (EST)", open, time.utc(2026, 12, 1, 14, 30))
+eq("session close (EST)", close, time.utc(2026, 12, 1, 21, 0))
+eq("session weekday", wd, 2)
+open = time.session(time.utc(2026, 7, 1, 18, 0))
+eq("session open (EDT)", open, time.utc(2026, 7, 1, 13, 30))
+-- 1:00 UTC on Dec 2 is still Dec 1 in New York
+eq("session by New York date", (time.session(time.utc(2026, 12, 2, 1, 0))), time.utc(2026, 12, 1, 14, 30))
+
+eq("label hm ny", time.fmt(time.utc(2026, 12, 1, 14, 35), "hm", true), "9:35")
+eq("label md_y ny", time.fmt(time.utc(2026, 12, 1, 14, 35), "md_y", true), "Dec 1, 2026")
+eq("label wd ny", time.fmt(time.utc(2026, 12, 1, 14, 35), "wd", true), "Tue")
+
+---------------------------------------------------------------- formatting
+
+local fmt = require "ticker.format"
+eq("price thousands", fmt.price(59660.7), "59,660.70")
+eq("price small", fmt.price(0.05929), "0.0593")
+eq("price tiny", fmt.price(0.00000365), "0.000004")
+eq("price negative", fmt.price(-1.2), "−1.20")
+eq("change like price", fmt.change(-0.0018, 0.0593), "−0.0018")
+eq("pct", fmt.pct(3.114), "+3.11%")
+eq("big", fmt.big(182e6), "182.00M")
+eq("plain", fmt.plain(59660.7), "59660.70")
+
+---------------------------------------------------------------- http
+
+local http = require "ticker.http"
+eq("encode keeps symbols", http.encode "BTC/USD,ETH/USD", "BTC/USD,ETH/USD")
+eq("encode token", http.encode "ab+c/d==", "ab%2Bc/d%3D%3D")
+eq("clean strips escapes", http.clean "a\27[31mb\nc", "a [31mb c")
+
+---------------------------------------------------------------- alpaca parsing
+
+local alpaca = require "ticker.providers.alpaca"
+local stock_body = {
+  AAPL = {
+    latestTrade = { p = 231.1, t = "2026-12-01T15:00:00.123Z" },
+    dailyBar = { o = 229, h = 232, l = 228.5, c = 231, v = 1234567, t = "2026-12-01T05:00:00Z" },
+    prevDailyBar = { c = 228.4, t = "2026-11-30T05:00:00Z" },
+    minuteBar = { c = 231.05, t = "2026-12-01T14:59:00Z" },
+  },
+  NOPE = "garbage",
+}
+local q = alpaca.parse_snapshots(stock_body, { "AAPL", "NOPE", "MISSING" }, false)
+eq("stock price", q.AAPL and q.AAPL.price, 231.1)
+eq("stock prev close", q.AAPL and q.AAPL.prev_close, 228.4)
+eq("stock day_t", q.AAPL and q.AAPL.day_t, time.utc(2026, 12, 1, 5, 0, 0))
+eq("stock bad entry skipped", q.NOPE, nil)
+eq("stock missing skipped", q.MISSING, nil)
+
+local crypto_body = { snapshots = { ["BTC/USD"] = { latestTrade = { p = 59660.7, t = "2026-11-30T23:49:23Z" }, prevDailyBar = { c = 59946.29 } } } }
+local cq = alpaca.parse_snapshots(crypto_body, { "BTC/USD" }, true)
+eq("crypto price", cq["BTC/USD"] and cq["BTC/USD"].price, 59660.7)
+eq("crypto under snapshots", next(alpaca.parse_snapshots(crypto_body, { "BTC/USD" }, false)), nil)
+
+-- three New York days of 30-minute bars with pre-market and after-hours, keep the last session's regular hours
+local bars = { t = {}, c = {} }
+for day = 0, 2 do
+  for half = 0, 47 do
+    local t = time.utc(2026, 11, 30 + day, 5, 0) + half * 1800 -- from New York midnight (EST)
+    bars.t[#bars.t + 1], bars.c[#bars.c + 1] = t, day * 100 + half
+  end
+end
+local last = alpaca.trim(bars, { step = 1800, session = "last" })
+eq("trim last: 13 regular bars", #last.t, 13)
+eq("trim last: first at 9:30", last.t[1], time.utc(2026, 12, 2, 14, 30))
+eq("trim last: session open", last.session and last.session[1], time.utc(2026, 12, 2, 14, 30))
+local two = alpaca.trim(bars, { step = 1800, session = 2 })
+eq("trim 2 sessions", #two.t, 26)
+local hourly = alpaca.trim(bars, { step = 3600, session = "all" })
+eq("trim hourly keeps 9:00", hourly.t[1], time.utc(2026, 11, 30, 14, 0))
+eq("trim none for daily", alpaca.trim(bars, { step = 86400 }), bars)
+
+---------------------------------------------------------------- keys
+
+local keys = require "ticker.keys"
+local saved_env = { vim.env.TICKER_ALPACA_KEY_ID, vim.env.TICKER_ALPACA_SECRET, vim.env.APCA_API_KEY_ID, vim.env.APCA_API_SECRET_KEY }
+vim.env.TICKER_ALPACA_KEY_ID, vim.env.TICKER_ALPACA_SECRET, vim.env.APCA_API_KEY_ID, vim.env.APCA_API_SECRET_KEY =
+  nil, nil, nil, nil
+local data_home = vim.fn.stdpath "data"
+check("tests use a temporary data folder", data_home:find("ticker-test", 1, true), data_home)
+if data_home:find("ticker-test", 1, true) then
+  local real_keychain = vim.system
+  keys.reset()
+  local path = keys.save_alpaca("ID123", "SECRET456")
+  local st = vim.uv.fs_stat(path)
+  eq("credentials file mode 600", st and st.mode % 512, 384)
+  -- the Keychain is checked before the file; skip it here
+  local creds, source = keys.alpaca()
+  check("credentials from file or keychain", creds ~= nil, source)
+  vim.uv.fs_chmod(path, 420) -- 0644
+  keys.reset()
+  local c2, _, problem = keys.alpaca()
+  check("world-readable file refused", source ~= "credentials file" or (c2 == nil and problem ~= nil), problem)
+  vim.uv.fs_chmod(path, 384)
+  check("forget removes the file", keys.forget_alpaca())
+  vim.system = real_keychain
+end
+vim.env.TICKER_ALPACA_KEY_ID, vim.env.TICKER_ALPACA_SECRET = "envid", "envsecret"
+keys.reset()
+local ec, esrc = keys.alpaca()
+eq("env key wins", ec and ec.id, "envid")
+eq("env source", esrc, "environment")
+vim.env.TICKER_ALPACA_KEY_ID, vim.env.TICKER_ALPACA_SECRET, vim.env.APCA_API_KEY_ID, vim.env.APCA_API_SECRET_KEY =
+  unpack(saved_env)
+keys.reset()
+
+---------------------------------------------------------------- kitty protocol
+
+local kitty = require "ticker.kitty"
+eq("placeholder cell 0,0", kitty.cell(0, 0), "\244\142\187\174\204\133\204\133")
+eq("placeholder cell 1,2", kitty.cell(1, 2), kitty.utf8(0x10EEEE) .. kitty.utf8(0x030D) .. kitty.utf8(0x030E))
+eq("placeholder is one cell wide", vim.fn.strwidth(kitty.cell(5, 7)), 1)
+eq("297 addressable cells", kitty.MAX_CELLS, 297)
+kitty.sent = {}
+local rgba = string.rep("\255\0\0\255", 64 * 64)
+kitty.transmit(kitty.id(1), rgba, 64, 64, 8, 4)
+local wire = table.concat(kitty.sent)
+check("transmit deletes the old image first", wire:find("^\27_Ga=d,d=I,i=" .. kitty.id(1)), wire:sub(1, 40))
+check("transmit creates a virtual placement", wire:find("a=T,U=1,q=2,f=32,s=64,v=64,i=" .. kitty.id(1) .. ",c=8,r=4", 1, true))
+check("transmit compresses", wire:find(",o=z", 1, true))
+check("transmit ends the last chunk", wire:find("m=0;[^\27]*\27\\$"))
+local big = {}
+math.randomseed(7)
+for i = 1, 300 * 300 do
+  big[i] = string.char(math.random(0, 255), math.random(0, 255), math.random(0, 255), 255) -- incompressible
+end
+kitty.sent = {}
+kitty.transmit(kitty.id(2), table.concat(big), 300, 300, 30, 10)
+local chunks = select(2, table.concat(kitty.sent):gsub("\27_G", ""))
+check("large images go in chunks", chunks > 3, chunks)
+for _, part in ipairs(vim.split(table.concat(kitty.sent), "\27\\", { plain = true })) do
+  local payload = part:match ";(.*)$"
+  if payload and #payload > 4096 then
+    check("chunk size ≤ 4096", false, #payload)
+  end
+end
+kitty.sent = nil
+
+---------------------------------------------------------------- raster
+
+local raster = require "ticker.raster"
+local vals = {}
+for i = 1, 40 do
+  vals[i] = 100 + math.sin(i / 4) * 5
+end
+local img = raster.area {
+  vals = vals,
+  n = 30,
+  cols = 40,
+  ref = 100,
+  bot = 90,
+  top = 110,
+  w = 400,
+  h = 120,
+  color = "#40c080",
+  rule = "#555555",
+  dot = true,
+}
+eq("raster size", #img, 400 * 120 * 4)
+local function alpha(x, y)
+  return img:byte((y * 400 + x) * 4 + 4)
+end
+check("raster fills the bottom-left", alpha(5, 118) > 0)
+check("raster leaves the future empty", alpha(390, 118) == 0)
+check("raster top-left is empty", alpha(5, 1) == 0)
+
+---------------------------------------------------------------- views with simulated data
+
+vim.o.columns, vim.o.lines = 140, 50
+vim.cmd "enew"
+api.nvim_win_set_height(0, vim.o.lines - 2)
+local ticker = require "ticker"
+ticker.setup { provider = "sim", renderer = "blocks" }
+local store, S = require "ticker.store", require "ticker.state"
+
+ticker.open()
+vim.wait(3000, function()
+  return store.bars.SPY and store.bars.SPY["1D"] and store.quotes.SPY ~= nil
+end, 20)
+check("board opens", S.board.win and api.nvim_win_is_valid(S.board.win))
+check("board has 12 cards", #store.list == 12, #store.list)
+check("board chart sized", S.board.H >= 4 and S.board.cw > 40, S.board.H)
+local v = store.view(S.sym, S.period, S.board.cw)
+check("1D view fills the session", v and v.n == S.board.cw, v and v.n)
+check("view ends at the live price", v and v.vals[v.n] == store.quotes[S.sym].price)
+
+local function texts(buf, ns)
+  local out = {}
+  for _, m in ipairs(api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
+    local s = {}
+    for _, c in ipairs(m[4].virt_text or {}) do
+      s[#s + 1] = c[1]
+    end
+    out[m[2] + 1] = table.concat(s)
+  end
+  return out
+end
+
+local rows = texts(S.board.buf, S.board.ns)
+check("header shows the name", rows[1] and rows[1]:find("S&P 500", 1, true), rows[1])
+check("footer names the source", rows[#rows] and rows[#rows]:find("simulated data", 1, true), rows[#rows])
+local width_ok = true
+for i, line in pairs(rows) do
+  if vim.fn.strwidth(line) > S.board.w + 1 then
+    width_ok = false
+    check("board line " .. i .. " fits", false, vim.fn.strwidth(line))
+  end
+end
+check("board lines fit the width", width_ok)
+
+require("ticker.ui").set_period(4)
+vim.wait(500, function()
+  return store.bars[S.sym] and store.bars[S.sym]["6M"] ~= nil
+end, 20)
+check("6M fetched on demand", store.bars[S.sym]["6M"] ~= nil)
+require("ticker.ui").select "NVDA"
+eq("select", S.sym, "NVDA")
+require("ticker.ui").cycle(1)
+eq("cycle", S.sym, "AAPL")
+
+ticker.sidebar()
+vim.wait(200)
+check("sidebar opens", S.side.win and api.nvim_win_is_valid(S.side.win))
+check("sidebar does not take focus", api.nvim_get_current_win() == S.board.win)
+eq("sidebar width", S.side.W, 34)
+check("sidebar has a chart", S.side.H >= 3, S.side.H)
+local side = texts(S.side.buf, S.side.ns)
+-- rows start after the title and a blank line; AAPL is the fourth symbol
+check("sidebar selected row", side[2 + 4] and side[2 + 4]:find("▎AAPL", 1, true), side[6])
+for i, line in pairs(side) do
+  if vim.fn.strwidth(line) > S.side.W then
+    check("sidebar line " .. i .. " fits", false, line)
+  end
+end
+check("both views share the selection", side[18] and side[18]:find("Apple", 1, true), side[18])
+
+-- pixels: the chart rows become placeholders and an image is sent
+kitty.enabled = function()
+  return true
+end
+kitty.sent = {}
+require("ticker.sidebar").redraw()
+local pixel_rows = texts(S.side.buf, S.side.ns)
+local placeholders = select(2, table.concat(vim.tbl_values(pixel_rows)):gsub(kitty.utf8(0x10EEEE), ""))
+eq("placeholders fill the sidebar chart", placeholders, S.side.H * S.side.cw)
+check("an image was sent", #kitty.sent > 0)
+kitty.sent = nil
+kitty.enabled = function()
+  return false
+end
+
+ticker.close()
+vim.wait(100)
+check("board closes", not (S.board.win and api.nvim_win_is_valid(S.board.win)))
+check("store keeps running for the sidebar", store.running())
+require("ticker.sidebar").close()
+vim.wait(100)
+check("store stops when nothing is open", not store.running())
+
+---------------------------------------------------------------- report
+
+print(("%d passed, %d failed"):format(passed, #failed))
+for _, f in ipairs(failed) do
+  print("  FAIL " .. f)
+end
+vim.cmd(#failed == 0 and "qa!" or "cq!")

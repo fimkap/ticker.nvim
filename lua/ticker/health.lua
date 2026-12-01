@@ -1,0 +1,76 @@
+-- :checkhealth ticker
+local M = {}
+
+function M.check()
+  local h = vim.health
+  h.start "ticker.nvim"
+
+  if vim.fn.has "nvim-0.10" == 1 then
+    h.ok("Neovim " .. tostring(vim.version()))
+  else
+    h.error "Neovim 0.10 or newer is required"
+  end
+
+  if pcall(require, "volt") then
+    h.ok "Volt is installed"
+  else
+    h.error("Volt is missing", { "Add nvzone/volt to the plugin's dependencies" })
+  end
+
+  if vim.fn.executable "curl" == 1 then
+    h.ok "curl is available"
+  else
+    h.error("curl is missing", { "Ticker fetches prices with curl" })
+  end
+
+  h.start "ticker.nvim: data"
+  local cfg = require("ticker.config").options
+  local keys = require "ticker.keys"
+  local creds, source, problem = keys.alpaca()
+  if problem then
+    h.warn(problem)
+  end
+  if cfg.provider == "sim" then
+    h.ok 'provider = "sim": simulated prices'
+  elseif creds then
+    -- never print the key itself
+    h.ok(("Alpaca key found in the %s: live stocks (%s feed)"):format(source, cfg.alpaca.feed))
+  else
+    h.info "No Alpaca key: showing the live crypto demo, which needs none"
+    h.info "For stocks: :Ticker connect, or set TICKER_ALPACA_KEY_ID and TICKER_ALPACA_SECRET"
+  end
+
+  local store = require "ticker.store"
+  if store.running() then
+    local st = store.status
+    local as_of = st.as_of and os.date("%H:%M:%S", st.as_of) or "never"
+    local line = ("Feed: %s (mode %s), last update %s"):format(st.state, store.mode, as_of)
+    if st.state == "live" or st.state == "closed" then
+      h.ok(line)
+    elseif st.state == "auth" then
+      h.error(line, { "Alpaca rejected the key. Run :Ticker connect again, or :Ticker disconnect" })
+    else
+      h.warn(line .. (st.msg and (" — " .. st.msg) or ""))
+    end
+  else
+    h.info "Feed is idle (no Ticker view is open)"
+  end
+
+  h.start "ticker.nvim: charts"
+  local kitty = require "ticker.kitty"
+  if kitty.enabled() then
+    local cw, ch = kitty.cell_size()
+    h.ok(("Pixel charts (Kitty graphics) via %s; cell %.1f×%.1f px"):format(kitty.why(), cw, ch))
+    if kitty.probe_result then
+      local report = kitty.probe_result == "OK" and h.ok or h.info
+      report("Terminal's answer to the graphics query: " .. kitty.probe_result)
+    end
+    if not require("ticker.zlib").available() then
+      h.warn "zlib not found: images are sent uncompressed"
+    end
+  else
+    h.info("Text block charts: " .. kitty.why())
+  end
+end
+
+return M

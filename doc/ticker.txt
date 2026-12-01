@@ -1,0 +1,96 @@
+*ticker.txt*  A market board and sidebar for Neovim, built with Volt
+
+==============================================================================
+CONTENTS                                                     *ticker-contents*
+
+  Commands ............................................ |ticker-commands|
+  Keys ................................................ |ticker-keys|
+  Data and keys ....................................... |ticker-data|
+  Configuration ....................................... |ticker-config|
+  Charts .............................................. |ticker-charts|
+
+==============================================================================
+COMMANDS                                                     *ticker-commands*
+
+:Ticker                Toggle the board: a centred float with one symbol's
+                       chart, periods, stats and a grid of cards.
+:Ticker sidebar        Toggle the sidebar: a split beside your code. It does
+                       not take focus; clicks hand focus back to your code.
+:Ticker connect        Enter your Alpaca key. It is checked against Alpaca,
+                       then saved readable only by you.
+:Ticker disconnect     Remove the saved key and show the crypto demo.
+:Ticker refresh        Fetch everything now.
+
+Lua: `require("ticker").toggle()`, `.sidebar()`, `.connect()`, `.refresh()`.
+
+==============================================================================
+KEYS                                                             *ticker-keys*
+
+Board ~
+  1-6, H, L        choose the period
+  h, l, 0, $       move the crosshair; <Esc> clears it
+  <Tab>, <S-Tab>   next or previous symbol (also ] and [)
+  s                toggle the sidebar
+  c                connect your key
+  R                refresh
+  q, <Esc>         close
+
+Sidebar (after <C-w>l) ~
+  j, k             next or previous symbol
+  1-6, H, L        choose the period
+  h, l             move the crosshair
+  <CR>             open the board
+  q                close the sidebar
+  <Esc>            back to your code
+
+Mouse: hover the chart to inspect it; click cards, rows and periods.
+
+==============================================================================
+DATA AND KEYS                                                    *ticker-data*
+
+Ticker never ships an API key. With no key it shows live crypto prices from
+Alpaca's public crypto data. With your own free Alpaca key it shows your stock
+watchlist from the IEX feed.
+
+Keys are looked up in this order:
+  1. $TICKER_ALPACA_KEY_ID and $TICKER_ALPACA_SECRET
+     (or $APCA_API_KEY_ID and $APCA_API_SECRET_KEY)
+  2. the macOS Keychain, service "ticker.nvim", accounts "alpaca-key-id" and
+     "alpaca-secret"
+  3. stdpath("data")/ticker/credentials.json (mode 600), from :Ticker connect
+
+Quotes refresh every 15 s while a view is open and the market is open, every
+30 min while the stock market is closed, and never when no view is open.
+
+==============================================================================
+CONFIGURATION                                                  *ticker-config*
+
+>lua
+  require("ticker").setup {
+    provider = "auto",   -- "auto" | "sim"
+    stocks = { "SPY", "QQQ", "NVDA", "AAPL", "MSFT", "GOOGL",
+               "AMZN", "META", "TSLA", "TSM", "AMD", "AVGO" },
+    crypto = { "BTC/USD", "ETH/USD", "SOL/USD", "XRP/USD", "DOGE/USD",
+               "LTC/USD", "AVAX/USD", "LINK/USD", "DOT/USD", "UNI/USD",
+               "AAVE/USD", "BCH/USD" },
+    alpaca = { feed = "iex" },
+    refresh = { live = 15, closed = 1800 },
+    renderer = "auto",   -- "auto" | "blocks" | "kitty"
+    board = { max_width = 100 },
+    sidebar = { width = 34, side = "right" },
+  }
+<
+A watchlist entry can be `{ "SPY", name = "S&P 500" }`.
+
+==============================================================================
+CHARTS                                                         *ticker-charts*
+
+In Kitty and Ghostty, charts are images sent with the Kitty graphics protocol
+and shown through Unicode placeholders, so they move and redraw with the text.
+This needs Neovim 0.12, 'termguicolors' and 'ambiwidth' set to "single".
+Inside tmux, enable passthrough and set `renderer = "kitty"`.
+Everywhere else, charts are drawn with text blocks.
+
+:checkhealth ticker  shows which renderer is active and why.
+
+ vim:tw=78:ts=8:ft=help:norl:

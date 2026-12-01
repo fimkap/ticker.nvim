@@ -1,0 +1,128 @@
+-- ticker.nvim: a market board and sidebar for Neovim, built with Volt.
+--   :Ticker            toggle the board
+--   :Ticker sidebar    toggle the sidebar
+--   :Ticker connect    use your own Alpaca key for live stocks
+local M = {}
+
+function M.setup(opts)
+  require("ticker.config").setup(opts)
+  require("ticker.kitty").reset()
+  local store = require "ticker.store"
+  if store.running() then
+    store.reload()
+  end
+end
+
+local function probe_once()
+  if M.probed then
+    return
+  end
+  M.probed = true
+  local kitty = require "ticker.kitty"
+  if kitty.enabled() then
+    kitty.probe()
+  end
+end
+
+function M.open()
+  probe_once()
+  require("ticker.board").open()
+end
+
+function M.close()
+  require("ticker.board").close()
+end
+
+function M.toggle()
+  probe_once()
+  require("ticker.board").toggle()
+end
+
+function M.sidebar()
+  probe_once()
+  require("ticker.sidebar").toggle()
+end
+
+function M.refresh()
+  require("ticker.store").refresh_now()
+end
+
+-- Ask for an Alpaca key, check it against the API, then save it readable only by you.
+function M.connect()
+  local keys = require "ticker.keys"
+  local _, source = keys.alpaca()
+  if source and source ~= "credentials file" then
+    return vim.notify(
+      ("ticker: using the Alpaca key from the %s. Change it there."):format(source),
+      vim.log.levels.INFO
+    )
+  end
+
+  vim.api.nvim_echo({
+    { "Ticker uses your own Alpaca key for live stock prices. A free account works:\n", "Normal" },
+    { "  https://app.alpaca.markets → API Keys (paper or live). The key stays on this machine.\n", "Comment" },
+  }, false, {})
+  local id = vim.trim(vim.fn.inputsecret "Alpaca API key ID: ")
+  if id == "" then
+    return vim.notify("ticker: cancelled", vim.log.levels.INFO)
+  end
+  local secret = vim.trim(vim.fn.inputsecret "Alpaca secret key: ")
+  if secret == "" then
+    return vim.notify("ticker: cancelled", vim.log.levels.INFO)
+  end
+
+  vim.notify("ticker: checking the key…", vim.log.levels.INFO)
+  local provider = require("ticker.providers.alpaca").new("stocks", { id = id, secret = secret }, require("ticker.config").options.alpaca)
+  provider:quotes({ "SPY" }, function(err)
+    if err then
+      local why = err.kind == "auth" and "Alpaca rejected the key"
+        or err.kind == "net" and ("network error: " .. (err.msg or ""))
+        or ("Alpaca answered " .. (err.status or err.kind))
+      return vim.notify("ticker: not saved. " .. why, vim.log.levels.ERROR)
+    end
+    local path = keys.save_alpaca(id, secret)
+    vim.notify(("ticker: connected. Key saved to %s (readable only by you)."):format(path), vim.log.levels.INFO)
+    require("ticker.store").reload()
+  end)
+end
+
+-- Remove the saved key and go back to the crypto demo.
+function M.disconnect()
+  local keys = require "ticker.keys"
+  local removed = keys.forget_alpaca()
+  local _, source = keys.alpaca()
+  if source then
+    vim.notify(
+      ("ticker: a key is still set in the %s; remove it there to disconnect."):format(source),
+      vim.log.levels.WARN
+    )
+  elseif removed then
+    vim.notify("ticker: key removed. Showing the crypto demo.", vim.log.levels.INFO)
+  end
+  require("ticker.store").reload()
+end
+
+local commands = {
+  board = M.toggle,
+  sidebar = M.sidebar,
+  connect = M.connect,
+  disconnect = M.disconnect,
+  refresh = M.refresh,
+}
+
+function M.command(args)
+  local name = args[1] or "board"
+  local fn = commands[name]
+  if not fn then
+    return vim.notify("ticker: unknown subcommand " .. name, vim.log.levels.ERROR)
+  end
+  fn()
+end
+
+function M.complete(lead)
+  return vim.tbl_filter(function(c)
+    return c:find(lead, 1, true) == 1
+  end, vim.tbl_keys(commands))
+end
+
+return M
