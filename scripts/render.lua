@@ -31,6 +31,29 @@ local S = require "ticker.state"
 local draw = require "ticker.ui.draw"
 local PLACEHOLDER = kitty.utf8(0x10EEEE)
 
+-- placeholders say which cell of their image they show: diacritic -> row or column number
+local UTF8_CHAR = "[%z\1-\127\194-\244][\128-\191]*"
+local DIACRITIC = {}
+for i = 0, kitty.MAX_CELLS - 1 do
+  local chars = {}
+  for ch in kitty.cell(0, i):gmatch(UTF8_CHAR) do
+    chars[#chars + 1] = ch
+  end
+  DIACRITIC[chars[3]] = i
+end
+
+-- the image cell (row, column) the first placeholder in `text` shows
+local function placeholder_pos(text)
+  local chars = {}
+  for ch in text:gmatch(UTF8_CHAR) do
+    chars[#chars + 1] = ch
+    if #chars == 3 then
+      break
+    end
+  end
+  return DIACRITIC[chars[2]] or 0, DIACRITIC[chars[3]] or 0
+end
+
 local function esc(s)
   return (s:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
 end
@@ -61,8 +84,8 @@ local function capture(buf, ns, width, height, title)
       local cells = select(2, text:gsub(PLACEHOLDER, ""))
       if cells > 0 then
         local id = tonumber(fg:sub(2), 16)
-        local reg = regions[id] or { row = r, col = col }
-        regions[id] = reg
+        local prow, pcol = placeholder_pos(text)
+        regions[id] = regions[id] or { row = r - prow, col = col - pcol, bg = bg }
         text = string.rep(" ", cells)
         fg = nil
       end
@@ -77,11 +100,19 @@ local function capture(buf, ns, width, height, title)
     spans[#spans + 1] = string.rep(" ", math.max(0, width - col))
     html[#html + 1] = '<div class="row">' .. table.concat(spans) .. "</div>"
   end
-  for id, reg in pairs(regions) do
-    local img = images[id]
+  -- larger images first, so a crosshair strip lands on top of its chart
+  local order = vim.tbl_keys(regions)
+  table.sort(order, function(a, b)
+    local ia, ib = images[a], images[b]
+    return (ia and ia.cols * ia.rows or 0) > (ib and ib.cols * ib.rows or 0)
+  end)
+  for _, id in ipairs(order) do
+    local reg, img = regions[id], images[id]
     if img then
-      html[#html + 1] = ('<img src="data:image/png;base64,%s" style="left:calc(%dch + 12px);top:%dpx;width:%dch;height:%dpx">'):format(
+      -- on the cells' background, as in the terminal, so a crosshair strip covers the chart under it
+      html[#html + 1] = ('<img src="data:image/png;base64,%s" style="background:%s;left:calc(%dch + 12px);top:%dpx;width:%dch;height:%dpx">'):format(
         vim.base64.encode(png.encode(img.rgba, img.w, img.h)),
+        reg.bg or P.bg,
         reg.col,
         reg.row * 18 + 12,
         img.cols,
@@ -122,6 +153,10 @@ require("ticker").open()
 wait_data()
 require("ticker.board").redraw()
 shoot "text blocks"
+S.board.cursor = math.floor(S.board.cw * 0.6)
+require("ticker.board").redraw()
+shoot "text blocks, crosshair"
+S.board.cursor = nil
 kitty.enabled = function()
   return true
 end
@@ -135,14 +170,15 @@ require("ticker").close()
 vim.wait(100)
 
 -- the sidebar beside an editor window
-for _, label in ipairs { "text blocks", "Kitty graphics" } do
+for _, label in ipairs { "text blocks", "text blocks, crosshair", "Kitty graphics", "Kitty graphics, crosshair" } do
   kitty.enabled = function()
-    return label ~= "text blocks"
+    return not label:find("text blocks", 1, true)
   end
   require("ticker.sidebar").open()
   wait_data()
-  require("ticker.sidebar").redraw()
   local sb = S.side
+  sb.cursor = label:find("crosshair", 1, true) and math.floor(sb.cw * 0.4) or nil
+  require("ticker.sidebar").redraw()
   panels[#panels + 1] = capture(sb.buf, sb.ns, sb.W, api.nvim_win_get_height(sb.win), "Sidebar · " .. label)
   require("ticker.sidebar").close()
   vim.wait(100)

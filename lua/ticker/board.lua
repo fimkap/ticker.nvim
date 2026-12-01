@@ -245,7 +245,30 @@ local function card_action(sym)
   return card_actions[sym]
 end
 
-local function card_line(sym, kind)
+-- The width of the cards' small charts: what the widest name, price and change leave, at most 10 columns.
+-- Returns each card's chart (nil for a card that shows a text sparkline instead).
+local function card_charts()
+  local textw = 7 -- "−10.00%"
+  for _, sym in ipairs(store.list) do
+    local q = store.quotes[sym]
+    local _, pct = store.day_change(sym)
+    textw = math.max(textw, strw(store.info[sym].label), strw(q and fmt.price(q.price) or "—"))
+    textw = math.max(textw, pct and strw(fmt.pct(pct)) or 0)
+  end
+  local cols = math.min(10, B.card_w - 4 - textw - 2)
+  local charts = {}
+  if cols >= 5 then
+    for _, sym in ipairs(store.list) do
+      local cells, fg = chart.mini("board", sym, cols, 3, true)
+      charts[sym] = cells and { cells = cells, fg = fg }
+    end
+  end
+  return charts
+end
+
+-- One line of a card: "pad", or line 1 (the symbol), 2 (the price) or 3 (the day's change). On the right, the
+-- day's chart in pixels across all three lines, or a text sparkline beside the price.
+local function card_line(sym, kind, charts)
   local P = draw.palette()
   local act = card_action(sym)
   local selected = S.sym == sym
@@ -259,15 +282,22 @@ local function card_line(sym, kind)
   local info, q = store.info[sym], store.quotes[sym]
   local d, pct = store.day_change(sym)
   local c = d and (d >= 0 and P.up or P.down) or P.faint
-  local left, right
-
-  if kind == "top" then
+  local left
+  if kind == 1 then
     left = { info.label, hl(selected and P.accent or P.text, bg, true), act }
-    right = { pct and fmt.pct(pct) or "", hl(c, bg), act }
-  else
+  elseif kind == 2 then
     local flash = store.flash[sym]
     local price_fg = flash == "up" and P.up or flash == "down" and P.down or P.text
     left = { q and fmt.price(q.price) or "—", hl(q and price_fg or P.faint, bg), act }
+  else
+    left = { pct and fmt.pct(pct) or "", hl(c, bg), act }
+  end
+
+  local right = { "", hl(nil, bg), act }
+  local mini = charts[sym]
+  if mini then
+    right = { mini.cells[kind], hl(mini.fg, bg), act }
+  elseif kind == 2 then
     -- up to 8 columns of sparkline, fewer on narrow cards
     local room = math.min(8, w - 4 - strw(left[1]) - 1)
     local series = store.day_series(sym)
@@ -285,7 +315,8 @@ local function card_line(sym, kind)
 end
 
 function M.grid()
-  local kinds = B.compact and { "top", "bottom" } or { "pad", "top", "bottom", "pad" }
+  local kinds = B.compact and { 1, 2, 3 } or { "pad", 1, 2, 3, "pad" }
+  local charts = card_charts()
   local cols = 4
   local rows = math.ceil(#store.list / cols)
   local lines = {}
@@ -299,7 +330,7 @@ function M.grid()
           if c > 1 then
             table.insert(line, blank(B.gap))
           end
-          vim.list_extend(line, card_line(sym, kind))
+          vim.list_extend(line, card_line(sym, kind, charts))
         end
       end
       table.insert(lines, line)
@@ -410,13 +441,14 @@ local function measure()
 
   local card_rows = math.ceil(#store.list / 4)
   local function fixed(compact)
-    local card_h = compact and 2 or 4
+    local card_h = compact and 3 or 5
     -- header 2, quote 5, chart axis + gap 2, slider 3, stats 3, title 2, footer 2, cards
     return 19 + card_rows * card_h + (card_rows - 1)
   end
 
+  -- the chart comes first: cards lose their top and bottom margins before the chart drops below 12 rows
   local avail = vim.o.lines - 4 -- border, statusline and command line
-  B.compact = avail - fixed(false) < 8
+  B.compact = avail - fixed(false) < 12
   B.H = math.min(14, avail - fixed(B.compact))
 
   if B.card_w < 16 or B.H < 4 then

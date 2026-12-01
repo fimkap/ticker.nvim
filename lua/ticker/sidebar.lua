@@ -107,13 +107,19 @@ local function row(sym, widths)
   local right_w = (widths.spark > 0 and widths.spark + 2 or 0) + widths.price + 2 + 8
   push(line, string.rep(" ", math.max(1, SB.W - 2 - strw(info.label) - right_w)), hl(nil, bg), act)
   if widths.spark > 0 then
-    local series = store.day_series(sym)
-    push(
-      line,
-      series and draw.spark(series, widths.spark) or string.rep(" ", widths.spark),
-      hl(draw.mix(c, bg, 30), bg),
-      act
-    )
+    -- the day's chart: in pixels where the terminal can, else a text sparkline
+    local cells, fg = chart.mini("side", sym, widths.spark, 1, false)
+    if cells then
+      push(line, cells[1], hl(fg, bg), act)
+    else
+      local series = store.day_series(sym)
+      push(
+        line,
+        series and draw.spark(series, widths.spark) or string.rep(" ", widths.spark),
+        hl(draw.mix(c, bg, 30), bg),
+        act
+      )
+    end
     push(line, "  ", hl(nil, bg), act)
   end
   push(line, string.rep(" ", widths.price - strw(price)), hl(nil, bg), act)

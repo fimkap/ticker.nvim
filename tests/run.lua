@@ -253,6 +253,60 @@ check("raster fills the bottom-left", alpha(5, 118) > 0)
 check("raster leaves the future empty", alpha(390, 118) == 0)
 check("raster top-left is empty", alpha(5, 1) == 0)
 
+-- a small chart: green above the reference line, red below, each filled towards the line
+local small = raster.area {
+  vals = { 100, 104, 104, 96, 96, 100 },
+  n = 6,
+  cols = 6,
+  ref = 100,
+  bot = 94,
+  top = 106,
+  w = 120,
+  h = 60,
+  color = "#00ff00",
+  down = "#ff0000",
+  split = true,
+  rule = "#555555",
+  lw = 2,
+}
+local function pixel(rgba, w, x, y)
+  local i = (y * w + x) * 4
+  return { rgba:byte(i + 1, i + 4) }
+end
+-- the reference line is at y 30; column 2 (x 20–40) is at 104 (y 10), column 4 (x 60–80) at 96 (y 50)
+local above, below = pixel(small, 120, 30, 26), pixel(small, 120, 70, 34)
+check("small chart: green fill above the line", above[2] == 255 and above[1] == 0 and above[4] > 0, vim.inspect(above))
+check("small chart: red fill below the line", below[1] == 255 and below[2] == 0 and below[4] > 0, vim.inspect(below))
+eq("small chart: nothing on the far side of the line", pixel(small, 120, 30, 50)[4], 0)
+local line_up, line_down = pixel(small, 120, 30, 10), pixel(small, 120, 70, 50)
+check("small chart: the line is green above", line_up[2] == 255 and line_up[4] == 255, vim.inspect(line_up))
+check("small chart: the line is red below", line_down[1] == 255 and line_down[4] == 255, vim.inspect(line_down))
+
+-- the crosshair: a strip of the chart with a dotted line and a ringed dot
+local strip = raster.crosshair {
+  src = img,
+  w = 400,
+  h = 120,
+  x0 = 100,
+  x1 = 130,
+  x = 115.5,
+  y = 60,
+  color = "#ff0000",
+  hair = "#ffffff",
+  bg = "#000000",
+  lw = 2,
+}
+eq("crosshair strip size", #strip, 30 * 120 * 4)
+local dot, ring = pixel(strip, 30, 15, 60), pixel(strip, 30, 15, 65)
+check("crosshair dot", dot[1] == 255 and dot[2] == 0 and dot[4] == 255, vim.inspect(dot))
+check("crosshair ring is the background", ring[1] == 0 and ring[2] == 0 and ring[4] == 255, vim.inspect(ring))
+check("crosshair line is dotted", pixel(strip, 30, 15, 0)[4] > 200 and pixel(strip, 30, 15, 2)[4] == 0)
+eq(
+  "crosshair strip copies the chart",
+  table.concat(pixel(strip, 30, 0, 118), ","),
+  table.concat({ img:byte((118 * 400 + 100) * 4 + 1, (118 * 400 + 100) * 4 + 4) }, ",")
+)
+
 ---------------------------------------------------------------- views with simulated data
 
 vim.o.columns, vim.o.lines = 140, 50
@@ -283,6 +337,27 @@ local function texts(buf, ns)
     out[m[2] + 1] = table.concat(s)
   end
   return out
+end
+
+-- placeholder cells per image id
+local PLACEHOLDER = kitty.utf8(0x10EEEE)
+local function image_cells(buf, ns)
+  local count = {}
+  for _, m in ipairs(api.nvim_buf_get_extmarks(buf, ns, 0, -1, { details = true })) do
+    for _, c in ipairs(m[4].virt_text or {}) do
+      local n = select(2, c[1]:gsub(PLACEHOLDER, ""))
+      if n > 0 then
+        local group = type(c[2]) == "table" and c[2][#c[2]] or c[2]
+        local id = api.nvim_get_hl(0, { name = group, link = false }).fg
+        count[id] = (count[id] or 0) + n
+      end
+    end
+  end
+  return count
+end
+
+local function transmits()
+  return select(2, table.concat(kitty.sent):gsub("a=T,", ""))
 end
 
 local rows = texts(S.board.buf, S.board.ns)
@@ -322,6 +397,84 @@ for i, line in pairs(rows) do
   end
 end
 check("board lines fit the width", width_ok)
+
+-- cards: the symbol, the price, the day's change; a text sparkline beside the price
+-- above the 2-line footer: 3 rows of cards with a blank line between them; padded cards have a blank line inside
+local first_card = #rows - (S.board.compact and 12 or 17)
+check("card shows the symbol", rows[first_card] and rows[first_card]:find("SPY", 1, true), rows[first_card])
+check("card shows the price", rows[first_card + 1] and rows[first_card + 1]:find "%d%.%d%d", rows[first_card + 1])
+check("card shows the change", rows[first_card + 2] and rows[first_card + 2]:find "%d%%", rows[first_card + 2])
+
+-- the crosshair in text: a dotted column through the whole chart
+local B = S.board
+B.cursor = 10
+require("volt").redraw(B.buf, { "quote", "chart" })
+rows = texts(B.buf, B.ns)
+local dotted = 0
+for r = 8, 7 + B.H do -- the chart rows: after the header (2) and the price (5)
+  if (rows[r] or ""):find("┊", 1, true) then
+    dotted = dotted + 1
+  end
+end
+check("text crosshair runs through the chart", dotted >= B.H - 1, dotted)
+B.cursor = nil
+
+-- pixels: the chart, a small day chart on every card, and the crosshair as a strip of its own
+kitty.enabled = function()
+  return true
+end
+kitty.sent = {}
+require("ticker.board").redraw()
+local cells = image_cells(B.buf, B.ns)
+local sizes = {}
+for _, n in pairs(cells) do
+  sizes[n] = (sizes[n] or 0) + 1
+end
+eq("board: one image per card and the chart", vim.tbl_count(cells), 13)
+eq("board: the chart fills its cells", sizes[B.H * B.cw], 1)
+local card_size = {}
+for n, k in pairs(sizes) do
+  if n ~= B.H * B.cw then
+    card_size = { n = n, k = k }
+  end
+end
+check(
+  "board: every card has a chart three lines tall",
+  card_size.k == 12 and card_size.n % 3 == 0,
+  vim.inspect(card_size)
+)
+eq("board: 13 images sent", transmits(), 13)
+kitty.sent = {}
+require("ticker.board").redraw()
+eq("board: nothing re-sent when nothing changed", transmits(), 0)
+
+B.cursor = 20
+require("volt").redraw(B.buf, { "quote", "chart" })
+eq("crosshair sends one strip", transmits(), 1)
+cells = image_cells(B.buf, B.ns)
+eq("crosshair: the chart and the strip share the chart's cells", vim.tbl_count(cells), 14)
+local parts = {}
+for _, n in pairs(cells) do
+  if n ~= card_size.n then
+    parts[#parts + 1] = n
+  end
+end
+table.sort(parts)
+eq("crosshair: the chart and the strip", #parts, 2)
+eq("crosshair: together they fill the chart", (parts[1] or 0) + (parts[2] or 0), B.H * B.cw)
+local strip_cols = (parts[1] or 0) / B.H
+check("crosshair strip is a few columns wide", strip_cols >= 3 and strip_cols <= 9, strip_cols)
+kitty.sent = {}
+B.cursor = 21
+require("volt").redraw(B.buf, { "quote", "chart" })
+eq("moving the crosshair re-sends only the strip", transmits(), 1)
+check("the strip is small", #table.concat(kitty.sent) < 60000, #table.concat(kitty.sent))
+B.cursor = nil
+kitty.sent = nil
+kitty.enabled = function()
+  return false
+end
+require("ticker.board").redraw()
 
 require("ticker.ui").set_period(4)
 vim.wait(500, function()
@@ -371,10 +524,18 @@ kitty.enabled = function()
 end
 kitty.sent = {}
 require("ticker.sidebar").redraw()
-local pixel_rows = texts(S.side.buf, S.side.ns)
-local placeholders = select(2, table.concat(vim.tbl_values(pixel_rows)):gsub(kitty.utf8(0x10EEEE), ""))
-eq("placeholders fill the sidebar chart", placeholders, S.side.H * S.side.cw)
-check("an image was sent", #kitty.sent > 0)
+local side_cells = image_cells(S.side.buf, S.side.ns)
+local row_charts, chart_cells = 0, 0
+for _, n in pairs(side_cells) do
+  if n == S.side.H * S.side.cw then
+    chart_cells = chart_cells + 1
+  elseif n >= 6 and n <= 8 then
+    row_charts = row_charts + 1
+  end
+end
+eq("placeholders fill the sidebar chart", chart_cells, 1)
+eq("every sidebar row has a day chart", row_charts, 12)
+eq("sidebar images sent", transmits(), 13)
 kitty.sent = nil
 kitty.enabled = function()
   return false

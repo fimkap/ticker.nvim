@@ -109,6 +109,12 @@ This needs Neovim 0.12, 'termguicolors' and 'ambiwidth' set to "single".
 Inside tmux, enable passthrough and set `renderer = "kitty"`.
 Everywhere else, charts are drawn with text blocks.
 
+With pixels, the crosshair is a dotted line through the whole chart with a dot
+on the line, and every card and sidebar row shows a small chart of the day:
+green above the previous close (for crypto, the price 24 hours ago), red
+below. With text blocks, the crosshair is a dotted column and the cards and
+rows show sparklines.
+
 :checkhealth ticker  shows which renderer is active and why.
 
  vim:tw=78:ts=8:ft=help:norl:

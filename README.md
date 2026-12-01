@@ -5,7 +5,7 @@ A market board and sidebar for Neovim, built with [Volt](https://github.com/nvzo
 - **Board:** a centred float with one symbol's chart, a period slider (1D to 5Y), key stats and a grid of cards.
 - **Sidebar:** a split beside your code with the watchlist as rows and the selected symbol's chart below. It never takes focus by itself, and mouse clicks hand focus back to your code.
 - **Live data with your own key:** stocks come from [Alpaca](https://alpaca.markets) with your free API key. Without a key, Ticker shows live crypto prices, which Alpaca serves without one.
-- **Pixel charts** in terminals that speak the Kitty graphics protocol (Kitty, Ghostty): an anti-aliased curve over a gradient, drawn in Lua. Other terminals get charts made of text blocks.
+- **Pixel charts** in terminals that speak the Kitty graphics protocol (Kitty, Ghostty): an anti-aliased curve over a gradient, drawn in Lua, with a dotted crosshair and a dot that follows the line. Each card and sidebar row gets a small chart of the day, green above the previous close and red below. Other terminals get charts made of text blocks.
 - **Quiet by default:** key hints appear only when you ask for them, with Nerd Font icons.
 - **Theme-aware:** colours come from your base46 theme (NvChad) or your highlight groups, and follow theme changes.
 

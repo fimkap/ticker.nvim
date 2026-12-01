@@ -245,13 +245,14 @@ function M.chart(o)
 
   local c = v.vals[v.n] >= (v.ref or v.vals[1]) and P.up or P.down
   local base_row = v.ref and H - math.floor((level(v.ref) - 1) / 8) or nil
-  local dotted, hair = hl(P.rule), hl(P.faint)
+  local dotted, hair = hl(P.rule), hl(P.dim)
   local col = o.col
 
   for r = 1, H do
     -- the fill fades from the top row to the bottom row
     local a = 0.46 - 0.41 * (r - 1) / math.max(1, H - 1)
-    local body, body_hot = hl(nil, M.tint(c, a)), hl(nil, M.tint(c, math.min(1, a + 0.22)))
+    -- the crosshair is a dotted column through the whole chart, over the fill too
+    local body, body_hot = hl(nil, M.tint(c, a)), hl(P.dim, M.tint(c, a))
     -- the top cell of each column is the line itself
     local cap, cap_hot = hl(M.tint(c, 0.92)), hl(c)
     local below = (H - r) * 8
@@ -261,11 +262,11 @@ function M.chart(o)
       local fill = i <= v.n and levels[i] - below or 0
       local hot = i == col
       if fill >= 8 then
-        push(line, " ", hot and body_hot or body, o.action)
+        push(line, hot and "┊" or " ", hot and body_hot or body, o.action)
       elseif fill > 0 then
         push(line, M.EIGHTHS[fill], hot and cap_hot or cap, o.action)
       elseif hot then
-        push(line, "│", hair, o.action)
+        push(line, "┊", hair, o.action)
       elseif r == base_row then
         push(line, "┈", dotted, o.action)
       else

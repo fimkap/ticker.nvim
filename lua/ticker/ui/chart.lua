@@ -1,25 +1,116 @@
--- Chart rows for a view: Kitty pixel images where the terminal supports them, text blocks everywhere else.
+-- Charts for the views: Kitty pixel images where the terminal supports them, text everywhere else.
+-- The big chart (with its crosshair) and the small day charts on cards and rows.
 local draw = require "ticker.ui.draw"
 
 local M = {}
 
--- per view: two image ids used in turn, so a new image is on screen before the old one is replaced
-local images = {}
-local SLOTS = { board = { 1, 2 }, side = { 3, 4 } }
+---------------------------------------------------------------- images
 
-local function signature(o, W, H, color, rule)
-  local v = o.v
-  local parts = { o.cw, o.H, W, H, color, rule, v.ref or "", v.n }
+-- Images by name ("board", "board:hair", "board:mini:SPY", …), each owned by a view. An image has two ids
+-- used in turn, so a new picture is on screen before the old one is replaced.
+local images = {}
+local next_slot = 1
+
+local function image(owner, name)
+  local img = images[name]
+  if not img then
+    if next_slot + 1 >= 4096 then
+      return nil -- out of ids for this Neovim; callers fall back to text
+    end
+    img = { owner = owner, slots = { next_slot, next_slot + 1 }, turn = 1 }
+    next_slot = next_slot + 2
+    images[name] = img
+  end
+  return img
+end
+
+local function send(img, rgba, w, h, cols, rows, key)
+  local kitty = require "ticker.kitty"
+  img.turn = 3 - img.turn
+  img.id = kitty.id(img.slots[img.turn])
+  kitty.transmit(img.id, rgba, w, h, cols, rows)
+  img.key = key
+end
+
+-- the colour that carries an image's id in its placeholder cells
+local function id_color(img)
+  return ("#%06x"):format(img.id)
+end
+
+-- pixel size of cols×rows cells, at the terminal's resolution within a sane cap
+local function pixels(cols, rows)
+  local cw_px, ch_px = require("ticker.kitty").cell_size()
+  local scale = math.min(1, 2400 / (cols * cw_px), 1200 / (rows * ch_px))
+  return math.max(cols, math.floor(cols * cw_px * scale + 0.5)), math.max(rows, math.floor(rows * ch_px * scale + 0.5))
+end
+
+local function series_key(parts, v)
+  parts[#parts + 1] = v.ref or ""
+  parts[#parts + 1] = v.n
   for i = 1, v.n do
     parts[#parts + 1] = ("%.10g"):format(v.vals[i])
   end
   return table.concat(parts, ",")
 end
 
--- the same options as draw.chart; `view_id` names the image ("board" or "side")
-function M.lines(view_id, o)
+-- Forget a view's images (it closed). Their ids are kept for when it opens again.
+function M.release(owner)
+  local kitty = require "ticker.kitty"
+  for _, img in pairs(images) do
+    if img.owner == owner then
+      for _, slot in ipairs(img.slots) do
+        kitty.delete(kitty.id(slot))
+      end
+      img.key, img.id, img.rgba = nil, nil, nil
+    end
+  end
+end
+
+---------------------------------------------------------------- the big chart
+
+-- The crosshair: a few columns of the chart drawn again with a dotted line and a dot, as their own image.
+-- Moving the crosshair re-sends only this strip.
+local function crosshair(owner, img, o, bot, top, color, lw)
+  local P = draw.palette()
+  local strip = image(owner, owner .. ":hair")
+  if not strip then
+    return nil
+  end
+  local cell = img.w / o.cw
+  local r = lw * 2.2
+  local reach = r + math.max(1.5, lw * 0.9) + 1 -- the dot and its ring
+  local side = math.max(1, math.ceil(reach / cell - 0.5))
+  local c0, c1 = math.max(1, o.col - side), math.min(o.cw, o.col + side)
+  local key = table.concat({ img.key, o.col, side, P.dim, P.bg }, "|")
+  if strip.key ~= key then
+    local x0, x1 = math.floor((c0 - 1) * cell + 0.5), math.floor(c1 * cell + 0.5)
+    local rgba = require("ticker.raster").crosshair {
+      src = img.rgba,
+      w = img.w,
+      h = img.h,
+      x0 = x0,
+      x1 = x1,
+      x = (o.col - 0.5) * cell,
+      y = (top - o.v.vals[o.col]) * img.h / (top - bot),
+      color = color,
+      hair = P.dim,
+      bg = P.bg,
+      lw = lw,
+      r = r,
+    }
+    send(strip, rgba, x1 - x0, img.h, c1 - c0 + 1, o.H, key)
+  end
+  return { img = strip, c0 = c0, c1 = c1 }
+end
+
+-- The chart rows: the same options as draw.chart; `owner` names the view ("board" or "side").
+function M.lines(owner, o)
   local kitty = require "ticker.kitty"
   if not (o.v and o.v.n > 0 and kitty.enabled()) or o.cw > kitty.MAX_CELLS or o.H > kitty.MAX_CELLS then
+    return draw.chart(o)
+  end
+  local img = image(owner, owner)
+  if not img then
     return draw.chart(o)
   end
 
@@ -28,18 +119,12 @@ function M.lines(view_id, o)
   local v = o.v
   local bot, top = draw.chart_range(v)
   local color = v.vals[v.n] >= (v.ref or v.vals[1]) and P.up or P.down
+  local W, H = pixels(o.cw, o.H)
+  local lw = math.max(1.6, H / 110)
 
-  -- draw at the terminal's pixel resolution, within a sane cap
-  local cw_px, ch_px = kitty.cell_size()
-  local scale = math.min(1, 2400 / (o.cw * cw_px), 1200 / (o.H * ch_px))
-  local W = math.max(o.cw, math.floor(o.cw * cw_px * scale + 0.5))
-  local H = math.max(o.H, math.floor(o.H * ch_px * scale + 0.5))
-
-  local img = images[view_id] or { turn = 1 }
-  images[view_id] = img
-  local key = signature(o, W, H, color, P.rule)
+  local key = series_key({ o.cw, o.H, W, H, color, P.rule }, v)
   if img.key ~= key then
-    local rgba = require("ticker.raster").area {
+    img.rgba = require("ticker.raster").area {
       vals = v.vals,
       n = v.n,
       cols = o.cw,
@@ -50,29 +135,22 @@ function M.lines(view_id, o)
       h = H,
       color = color,
       rule = draw.mix(P.faint, P.bg, 20),
+      lw = lw,
       dot = true,
     }
-    img.turn = 3 - img.turn
-    img.id = kitty.id(SLOTS[view_id][img.turn])
-    kitty.transmit(img.id, rgba, W, H, o.cw, o.H)
-    img.key = key
+    img.w, img.h = W, H
+    send(img, img.rgba, W, H, o.cw, o.H, key)
   end
 
-  -- the crosshair: a text column from the top down to the line, where the image is empty anyway
-  local cap_row
-  if o.col then
-    local units = o.H * 8
-    local level = math.max(1, math.min(units, math.floor((v.vals[o.col] - bot) / (top - bot) * units + 0.5)))
-    cap_row = o.H - math.floor((level - 1) / 8)
-  end
-
-  local cells, hair, empty = hl(("#%06x"):format(img.id), P.bg), hl(P.faint), hl(nil)
+  local hair = o.col and crosshair(owner, img, o, bot, top, color, lw)
+  local cells, empty = hl(id_color(img), P.bg), hl(nil)
+  local hair_cells = hair and hl(id_color(hair.img), P.bg)
   local lines = {}
   for r = 1, o.H do
     local line = {}
     for i = 1, o.cw do
-      if i == o.col and r < cap_row then
-        push(line, "│", hair, o.action)
+      if hair and i >= hair.c0 and i <= hair.c1 then
+        push(line, kitty.cell(r - 1, i - hair.c0), hair_cells, o.action)
       else
         push(line, kitty.cell(r - 1, i - 1), cells, o.action)
       end
@@ -88,16 +166,67 @@ function M.lines(view_id, o)
   return lines
 end
 
--- forget a view's images (it closed)
-function M.release(view_id)
-  local img = images[view_id]
-  if img then
-    local kitty = require "ticker.kitty"
-    for _, slot in ipairs(SLOTS[view_id]) do
-      kitty.delete(kitty.id(slot))
-    end
+---------------------------------------------------------------- small day charts
+
+-- A small pixel chart of `sym`'s day, `cols`×`rows` cells: green above the reference line (the previous close,
+-- or 24 hours ago), red below, with a dotted line at the reference. Returns one string of placeholder cells per
+-- row and the colour to draw them in, or nil where text should be used instead (no Kitty, no data yet).
+function M.mini(owner, sym, cols, rows, dot)
+  local kitty = require "ticker.kitty"
+  if cols < 2 or not kitty.enabled() then
+    return nil
   end
-  images[view_id] = nil
+  local store = require "ticker.store"
+  local points = math.max(16, cols * 8)
+  local v = store.view(sym, 1, points) -- the 1D period: the day, or the past 24 hours
+  if not (v and v.n >= 2) then
+    return nil
+  end
+  local img = image(owner, owner .. ":mini:" .. sym)
+  if not img then
+    return nil
+  end
+
+  local P = draw.palette()
+  local W, H = pixels(cols, rows)
+  local key = series_key({ cols, rows, W, H, P.up, P.down, P.faint, dot and 1 or 0 }, v)
+  if img.key ~= key then
+    local ref = v.ref or v.vals[1]
+    local lo, hi = ref, ref
+    for i = 1, v.n do
+      lo, hi = math.min(lo, v.vals[i]), math.max(hi, v.vals[i])
+    end
+    local span = hi - lo > 0 and hi - lo or math.abs(hi) * 0.01 + 1e-9
+    local lw = math.max(1.6, H / rows / 14) -- the same stroke on cards and rows
+    local rgba = require("ticker.raster").area {
+      vals = v.vals,
+      n = v.n,
+      cols = points,
+      ref = ref,
+      bot = lo - span * 0.12,
+      top = hi + span * 0.12,
+      w = W,
+      h = H,
+      color = P.up,
+      down = P.down,
+      split = true,
+      rule = P.faint,
+      lw = lw,
+      dash = math.max(2, math.floor(lw * 1.4 + 0.5)),
+      dot = dot,
+    }
+    send(img, rgba, W, H, cols, rows, key)
+  end
+
+  local out = {}
+  for r = 1, rows do
+    local cells = {}
+    for c = 1, cols do
+      cells[c] = kitty.cell(r - 1, c - 1)
+    end
+    out[r] = table.concat(cells)
+  end
+  return out, id_color(img)
 end
 
 return M
