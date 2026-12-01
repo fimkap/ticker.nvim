@@ -288,6 +288,32 @@ end
 local rows = texts(S.board.buf, S.board.ns)
 check("header shows the name", rows[1] and rows[1]:find("S&P 500", 1, true), rows[1])
 check("footer names the source", rows[#rows] and rows[#rows]:find("simulated data", 1, true), rows[#rows])
+check("header is the name and symbol", rows[1] and rows[1]:find("S&P 500  SPY", 1, true), rows[1])
+eq("no info line under the name", rows[2], "")
+check(
+  "change line under the price",
+  rows[6] and (rows[6]:find("%) ↑ today", 1, true) or rows[6]:find("%) ↓ today", 1, true)),
+  rows[6]
+)
+
+-- key hints: hidden behind the help button until ? is pressed
+local hints = require "ticker.ui.hints"
+check("hints start hidden", not rows[#rows]:find("period", 1, true), rows[#rows])
+check("help button shown", rows[#rows]:find(kitty.utf8(0xF0625), 1, true), rows[#rows])
+api.nvim_feedkeys("?", "x", false)
+rows = texts(S.board.buf, S.board.ns)
+check("? shows the hints", hints.shown() and rows[#rows]:find("1-6 period", 1, true), rows[#rows])
+check("the ribbon ends with close", rows[#rows]:find("q close", 1, true), rows[#rows])
+check("the hints take the source's place", not rows[#rows]:find("simulated data", 1, true), rows[#rows])
+require("ticker.config").options.icons = false
+require("volt").redraw(S.board.buf, "footer")
+rows = texts(S.board.buf, S.board.ns)
+check("icons = false draws no icons", not rows[#rows]:find("\243", 1, true), rows[#rows])
+check("icons = false keeps a ? button", rows[#rows]:find("? ", 1, true), rows[#rows])
+require("ticker.config").options.icons = true
+hints.toggle()
+rows = texts(S.board.buf, S.board.ns)
+check("hiding the hints brings back the source", rows[#rows]:find("simulated data", 1, true), rows[#rows])
 local width_ok = true
 for i, line in pairs(rows) do
   if vim.fn.strwidth(line) > S.board.w + 1 then
@@ -322,6 +348,22 @@ for i, line in pairs(side) do
   end
 end
 check("both views share the selection", side[18] and side[18]:find("Apple", 1, true), side[18])
+check("sidebar name and symbol", side[18] and side[18]:find("Apple  AAPL", 1, true), side[18])
+
+local side_lines = api.nvim_buf_line_count(S.side.buf)
+hints.toggle()
+vim.wait(500, function()
+  return api.nvim_buf_line_count(S.side.buf) ~= side_lines
+end, 20)
+local foot = table.concat(vim.tbl_values(texts(S.side.buf, S.side.ns)), "\n")
+check("sidebar shows the hints", foot:find("j k symbol", 1, true) and foot:find("Esc back", 1, true), foot)
+eq("sidebar foot grows by the hint rows", api.nvim_buf_line_count(S.side.buf) - side_lines, 5)
+hints.toggle()
+vim.wait(500, function()
+  return api.nvim_buf_line_count(S.side.buf) == side_lines
+end, 20)
+eq("sidebar foot shrinks back", api.nvim_buf_line_count(S.side.buf), side_lines)
+side = texts(S.side.buf, S.side.ns)
 
 -- pixels: the chart rows become placeholders and an image is sent
 kitty.enabled = function()

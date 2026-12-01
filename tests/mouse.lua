@@ -31,6 +31,29 @@ require("ticker").setup { provider = "sim", renderer = "blocks" }
 local S, store = require "ticker.state", require "ticker.store"
 require("ticker").sidebar()
 
+-- the sidebar's lines by buffer row (0-based)
+local function side_lines()
+  local out = {}
+  for _, m in ipairs(api.nvim_buf_get_extmarks(S.side.buf, S.side.ns, 0, -1, { details = true })) do
+    out[m[2]] = table.concat(vim.tbl_map(function(c)
+      return c[1]
+    end, m[4].virt_text or {}))
+  end
+  return out
+end
+
+-- the help button sits at the right end of the source line: icon, space, margin
+local function click_help()
+  local pos = api.nvim_win_get_position(S.side.win)
+  for line, text in pairs(side_lines()) do
+    if text:find("simulated data", 1, true) then
+      local row, col = pos[1] + line, pos[2] + S.side.W - 3
+      api.nvim_input_mouse("left", "press", "", 0, row, col)
+      api.nvim_input_mouse("left", "release", "", 0, row, col)
+    end
+  end
+end
+
 local steps = {
   function()
     check("sidebar open without focus", api.nvim_get_current_win() == main)
@@ -70,6 +93,17 @@ local steps = {
   end,
   function()
     check("clicking a period selects it", S.period == 6, S.period)
+    click_help()
+  end,
+  function()
+    check("the help button shows the hints", S.hints == true, S.hints)
+    local all = table.concat(vim.tbl_values(side_lines()), "\n")
+    check("the hints are drawn", all:find("j k symbol", 1, true) ~= nil)
+    check("focus stays in the code window", api.nvim_get_current_win() == main, api.nvim_get_current_win())
+    click_help()
+  end,
+  function()
+    check("clicking it again hides them", S.hints == false, S.hints)
     -- keyboard: enter the sidebar and use j
     api.nvim_set_current_win(S.side.win)
     api.nvim_feedkeys("j", "xt", false)

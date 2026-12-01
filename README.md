@@ -6,6 +6,7 @@ A market board and sidebar for Neovim, built with [Volt](https://github.com/nvzo
 - **Sidebar:** a split beside your code with the watchlist as rows and the selected symbol's chart below. It never takes focus by itself, and mouse clicks hand focus back to your code.
 - **Live data with your own key:** stocks come from [Alpaca](https://alpaca.markets) with your free API key. Without a key, Ticker shows live crypto prices, which Alpaca serves without one.
 - **Pixel charts** in terminals that speak the Kitty graphics protocol (Kitty, Ghostty): an anti-aliased curve over a gradient, drawn in Lua. Other terminals get charts made of text blocks.
+- **Quiet by default:** key hints appear only when you ask for them, with Nerd Font icons.
 - **Theme-aware:** colours come from your base46 theme (NvChad) or your highlight groups, and follow theme changes.
 
 ## Requirements
@@ -14,6 +15,7 @@ A market board and sidebar for Neovim, built with [Volt](https://github.com/nvzo
 - [nvzone/volt](https://github.com/nvzone/volt)
 - `curl`
 - For pixel charts: Kitty or Ghostty, `termguicolors` on, and `ambiwidth=single`
+- For the icons: a [Nerd Font](https://www.nerdfonts.com) (or set `icons = false`)
 
 ## Install
 
@@ -45,11 +47,11 @@ Nothing runs until you open a view: no timers and no network.
 | `:Ticker refresh` | Fetch everything now |
 | `:checkhealth ticker` | Where the key was found, the feed's state, and which chart renderer is active |
 
-Keys in the board: `1`–`6` or `H` / `L` pick the period, `h` / `l` move the crosshair, `Tab` / `S-Tab` change symbol, `s` toggles the sidebar, `c` connects, `R` refreshes, `q` closes.
+Keys in the board: `1`–`6` or `H` / `L` pick the period, `h` / `l` move the crosshair, `Tab` / `S-Tab` change symbol, `s` toggles the sidebar, `c` connects, `R` refreshes, `q` closes, and `?` shows or hides these hints.
 
-Keys in the sidebar (after `<C-w>l`): `j` / `k` change symbol, `1`–`6` pick the period, `h` / `l` move the crosshair, `Enter` opens the board, `q` closes, `Esc` goes back to your code.
+Keys in the sidebar (after `<C-w>l`): `j` / `k` change symbol, `1`–`6` pick the period, `h` / `l` move the crosshair, `Enter` opens the board, `q` closes, `Esc` goes back to your code, `?` shows the hints.
 
-The mouse works in both: hover the chart to inspect it, click cards, rows and periods.
+The key hints stay out of the way until you want them: press `?` or click the help button in the bottom-right corner. Each hint is also a button. The mouse works everywhere: hover the chart to inspect it, click cards, rows and periods.
 
 ## Data and your key
 
@@ -89,6 +91,8 @@ require("ticker").setup {
   price = { stocks = "trade", crypto = "mid" }, -- "mid": bid/ask midpoint, "trade": last trade; or one string for both
   refresh = { live = 15, crypto = 5, closed = 1800 }, -- seconds: stocks in session, crypto, stocks after hours
   renderer = "auto",                        -- "auto" | "blocks" | "kitty"
+  icons = true,                             -- Nerd Font icons on the help button and hints; false for plain text
+  hints = false,                            -- show the key hints when a view opens (? toggles them either way)
   board = { max_width = 100 },
   sidebar = { width = 34, side = "right" },
 }

@@ -46,49 +46,31 @@ end
 
 ---------------------------------------------------------------- header
 
+-- The name and symbol; the feed's state on the right.
 function M.header()
   local P = draw.palette()
   local info = store.info[S.sym]
   local left = { { info.name, hl(P.text, nil, true) }, { "  " .. info.sym, hl(P.dim) } }
-  return { spread(left, draw.status(store), B.w), { { info.info, hl(P.dim) } }, {} }
+  return { spread(left, draw.status(store), B.w), {} }
 end
 
 ---------------------------------------------------------------- price
 
+-- The price, then how much it moved: at the crosshair, the price and move up to that point.
 function M.quote()
   local P = draw.palette()
   local v = view()
-  local gap = { "    ", hl(nil) }
   local q = store.quotes[S.sym]
-
-  if not v then
-    local digits = draw.big(q and fmt.plain(q.price) or "--.--")
-    local g = hl(q and P.text or P.faint)
-    return {
-      { { digits[1], g } },
-      { { digits[2], g }, gap, { " " .. store.caption(S.period), hl(P.dim) } },
-      { { digits[3], g } },
-      {},
-    }
-  end
-
-  local col = cross(v)
-  local val = col and v.vals[col] or v.vals[v.n]
-  local d = val - v.ref
-  local c = d >= 0 and P.up or P.down
-  local digits = draw.big(fmt.plain(val))
-  local badge = (" %s %s   %.2f%% "):format(
-    d >= 0 and "▲" or "▼",
-    fmt.price(math.abs(d), val),
-    v.ref ~= 0 and math.abs(d / v.ref * 100) or 0
-  )
-  local caption = col and store.point_label(v, col, S.period) or ("USD  ·  " .. store.caption(S.period))
-  local price_hl = hl(col and P.accent or P.text)
+  local col = v and cross(v)
+  local val = v and (col and v.vals[col] or v.vals[v.n]) or (q and q.price)
+  local digits = draw.big(val and fmt.plain(val) or "--.--")
+  local g = hl(col and P.accent or (val and P.text or P.faint))
 
   return {
-    { { digits[1], price_hl }, gap, { badge, hl(c, draw.tint(c, 0.14), true) } },
-    { { digits[2], price_hl }, gap, { " " .. caption, hl(P.dim) } },
-    { { digits[3], price_hl } },
+    { { digits[1], g } },
+    { { digits[2], g } },
+    { { digits[3], g }, { "  USD", hl(P.dim) } },
+    v and ui.change_line(v, col, B.w) or {},
     {},
   }
 end
@@ -331,40 +313,75 @@ end
 
 ---------------------------------------------------------------- footer
 
+-- run after Volt's key handler returns: for actions that open or close windows
+local function later(fn)
+  return function()
+    vim.schedule(fn)
+  end
+end
+
+local function toggle_inspect()
+  local v = view()
+  if v then
+    B.cursor = not B.cursor and v.n or nil
+    volt.redraw(B.buf, { "quote", "chart" })
+  end
+end
+
+-- the hints in display order; `keep` ranks them: the lowest go first when the line is short
+-- stylua: ignore
+local HINTS = {
+  { icon = "period",  key = "1-6", label = "period",  keep = 5, run = function() ui.set_period(S.period % #store.periods + 1) end },
+  { icon = "inspect", key = "h l", label = "inspect", keep = 3, run = toggle_inspect },
+  { icon = "next",    key = "⇥",   label = "next",    keep = 4, run = function() ui.cycle(1) end },
+  { icon = "sidebar", key = "s",   label = "sidebar", keep = 2, run = later(function() require("ticker.sidebar").toggle() end) },
+  { icon = "connect", key = "c",   label = "connect", keep = 1, run = later(function() require("ticker").connect() end), demo = true },
+  { icon = "refresh", key = "R",   label = "refresh", keep = 0, run = function() store.refresh_now() end },
+  { icon = "close",   key = "q",   label = "close",   keep = 6, run = later(function() M.close() end) },
+}
+local hint_actions = {}
+for _, h in ipairs(HINTS) do
+  hint_actions[h.label] = { click = h.run, hover = { id = "hint_" .. h.label, redraw = "footer" } }
+end
+local help_action = {
+  click = function()
+    require("ticker.ui.hints").toggle()
+  end,
+  hover = { id = "help", redraw = "footer" },
+}
+
+-- The data source and a help button; the button (or ?) swaps the source for the key hints.
 function M.footer()
   local P = draw.palette()
-  -- key hints in display order, each with a priority: the least important go first when space is short
-  local list = { { "1-6", "period", 5 }, { "h l", "inspect", 3 }, { "⇥", "next", 4 }, { "s", "sidebar", 2 } }
-  if store.mode == "demo" then
-    list[#list + 1] = { "c", "connect", 1 }
+  local hints = require "ticker.ui.hints"
+  local right = { hints.button(help_action) }
+  if not hints.shown() then
+    return { {}, spread({ { store.provider.label, hl(P.faint) } }, right, B.w) }
   end
-  list[#list + 1] = { "q", "close", 6 }
-  local right = { { store.provider.label, hl(P.faint) } }
 
-  local function build(list)
-    local left = {}
-    for i, k in ipairs(list) do
+  local list = {}
+  for _, h in ipairs(HINTS) do
+    if not h.demo or store.mode == "demo" then
+      list[#list + 1] = h
+    end
+  end
+  local left = hints.fit(list, B.w - draw.width(right) - 2, function(shown)
+    local out = {}
+    for i, h in ipairs(shown) do
       if i > 1 then
-        table.insert(left, { "   ", hl(nil) })
+        out[#out + 1] = { "   ", hl(nil) }
       end
-      table.insert(left, { k[1], hl(P.dim) })
-      table.insert(left, { " " .. k[2], hl(P.faint) })
+      vim.list_extend(out, hints.chunks(h, hint_actions[h.label]))
     end
-    return left
-  end
-
-  local left = build(list)
-  while #list > 1 and draw.width(left) + draw.width(right) + 2 > B.w do
-    local low = 1
-    for i, h in ipairs(list) do
-      if h[3] < list[low][3] then
-        low = i
-      end
-    end
-    table.remove(list, low)
-    left = build(list)
-  end
+    return out
+  end)
   return { {}, spread(left, right, B.w) }
+end
+
+function M.hints_changed()
+  if valid() then
+    volt.redraw(B.buf, "footer")
+  end
 end
 
 ---------------------------------------------------------------- layout
@@ -394,7 +411,7 @@ local function measure()
   local card_rows = math.ceil(#store.list / 4)
   local function fixed(compact)
     local card_h = compact and 2 or 4
-    -- header 3, quote 4, chart axis + gap 2, slider 3, stats 3, title 2, footer 2, cards
+    -- header 2, quote 5, chart axis + gap 2, slider 3, stats 3, title 2, footer 2, cards
     return 19 + card_rows * card_h + (card_rows - 1)
   end
 
@@ -527,6 +544,9 @@ local function set_keys()
     require("ticker").connect()
   end)
   map("R", store.refresh_now)
+  map("?", function()
+    require("ticker.ui.hints").toggle()
+  end)
 
   map("<Esc>", function()
     if B.cursor then
@@ -617,7 +637,13 @@ function M.open()
     if key == mouse_move and type(vim.g.nvmark_hovered) == "string" and valid() then
       if vim.fn.getmousepos().winid ~= B.win then
         local hovered = vim.g.nvmark_hovered
-        if hovered == "chart" or hovered:match "^period" or hovered:match "^card_" then
+        if
+          hovered == "chart"
+          or hovered == "help"
+          or hovered:match "^period"
+          or hovered:match "^card_"
+          or hovered:match "^hint_"
+        then
           vim.schedule(function()
             clear_hover()
             M.redraw()

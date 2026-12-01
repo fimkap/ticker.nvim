@@ -1,5 +1,6 @@
 -- Render Ticker's views to an HTML page, headless. Kitty images are laid over their placeholder cells.
 --   nvim --headless --clean -l scripts/render.lua out.html [sim|demo] [cols] [lines]
+-- TICKER_HINTS=1 renders with the key hints shown.
 -- "demo" fetches live crypto prices from Alpaca (no key needed).
 local env = dofile(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h") .. "/tests/env.lua")
 package.path = env.root .. "/tests/?.lua;" .. package.path
@@ -11,7 +12,7 @@ vim.api.nvim_win_set_height(0, vim.o.lines - 2) -- headless windows don't follow
 
 local api = vim.api
 local png = require "png"
-require("ticker").setup { provider = mode == "sim" and "sim" or "auto" }
+require("ticker").setup { provider = mode == "sim" and "sim" or "auto", hints = vim.env.TICKER_HINTS == "1" }
 if mode == "demo" then
   require("ticker.keys").alpaca = function() end -- a key must not turn the demo into stocks
 end
@@ -152,7 +153,7 @@ f:write(([[<!doctype html><meta charset="utf-8"><title>Ticker renders</title>
 <style>
 body{background:#111;color:#bbb;font:13px/1.4 -apple-system,sans-serif;margin:24px;display:flex;flex-wrap:wrap;gap:28px;align-items:flex-start}
 figure{margin:0} figcaption{margin:0 0 8px}
-.panel{position:relative;padding:12px;font:13px/18px "JetBrains Mono",Menlo,monospace;border-radius:6px}
+.panel{position:relative;padding:12px;font:13px/18px "JetBrainsMono Nerd Font","JetBrainsMono NF","JetBrains Mono",Menlo,monospace;border-radius:6px}
 .row{white-space:pre;height:18px} img{position:absolute;image-rendering:auto}
 </style>%s]]):format(table.concat(panels, "\n")))
 f:close()

@@ -7,6 +7,7 @@ local M = {}
 function M.setup(opts)
   require("ticker.config").setup(opts)
   require("ticker.kitty").reset()
+  require("ticker.state").hints = nil -- follow the `hints` option again
   local store = require "ticker.store"
   if store.running() then
     store.reload()

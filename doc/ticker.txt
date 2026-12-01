@@ -33,6 +33,7 @@ Board ~
   s                toggle the sidebar
   c                connect your key
   R                refresh
+  ?                show or hide the key hints
   q, <Esc>         close
 
 Sidebar (after <C-w>l) ~
@@ -42,8 +43,11 @@ Sidebar (after <C-w>l) ~
   <CR>             open the board
   q                close the sidebar
   <Esc>            back to your code
+  ?                show or hide the key hints
 
-Mouse: hover the chart to inspect it; click cards, rows and periods.
+Mouse: hover the chart to inspect it; click cards, rows and periods. The key
+hints are hidden until you press ? or click the help button in the corner;
+each hint is then a button too.
 
 ==============================================================================
 DATA AND KEYS                                                    *ticker-data*
@@ -86,6 +90,8 @@ CONFIGURATION                                                  *ticker-config*
     price = { stocks = "trade", crypto = "mid" },  -- "mid" | "trade"
     refresh = { live = 15, crypto = 5, closed = 1800 },
     renderer = "auto",   -- "auto" | "blocks" | "kitty"
+    icons = true,        -- Nerd Font icons; false for plain text
+    hints = false,       -- show the key hints when a view opens
     board = { max_width = 100 },
     sidebar = { width = 34, side = "right" },
   }

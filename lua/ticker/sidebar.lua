@@ -151,11 +151,16 @@ function M.detail()
   local col = cross(v)
   local val = v and (col and v.vals[col] or v.vals[v.n]) or (q and q.price)
 
+  -- the name and symbol, like the board; the symbol goes when a long name needs the room
+  local name_line = { pad(), { info.name, hl(P.text, nil, true) } }
+  if strw(info.name) + 2 + strw(info.sym) <= SB.cw then
+    push(name_line, "  " .. info.sym, hl(P.dim))
+  end
   local lines = {
     {},
     { pad(), { string.rep("─", SB.cw), hl(P.rule) } },
     {},
-    spread({ pad(), { info.name, hl(P.text, nil, true) } }, { { info.label, hl(P.dim) }, pad() }, SB.W),
+    name_line,
   }
 
   -- the price in block digits when they fit, else in bold text
@@ -170,22 +175,11 @@ function M.detail()
     lines[6], lines[7] = {}, {}
   end
 
-  local badge_line = { pad() }
+  local change = { pad() }
   if v and val then
-    local d = val - v.ref
-    local c = d >= 0 and P.up or P.down
-    local badge = (" %s %s  %.2f%% "):format(
-      d >= 0 and "▲" or "▼",
-      fmt.price(math.abs(d), val),
-      v.ref ~= 0 and math.abs(d / v.ref * 100) or 0
-    )
-    push(badge_line, badge, hl(c, draw.tint(c, 0.14), true))
-    local caption = col and store.point_label(v, col, S.period) or store.caption(S.period)
-    if strw(badge) + 2 + strw(caption) <= SB.cw then
-      push(badge_line, "  " .. caption, hl(P.dim))
-    end
+    vim.list_extend(change, ui.change_line(v, col, SB.cw))
   end
-  lines[8] = badge_line
+  lines[8] = change
   return lines
 end
 
@@ -271,12 +265,88 @@ end
 
 ---------------------------------------------------------------- foot
 
+local function toggle_inspect()
+  local v = view()
+  if v then
+    SB.cursor = not SB.cursor and v.n or nil
+    volt.redraw(SB.buf, { "detail", "chart" })
+  end
+end
+
+local function later(fn)
+  return function()
+    vim.schedule(fn)
+  end
+end
+
+-- the hints, two to a line; `back` has no button (a click already hands focus back)
+-- stylua: ignore
+local HINTS = {
+  { icon = "symbol",  key = "j k", label = "symbol",  run = function() ui.cycle(1) end },
+  { icon = "period",  key = "1-6", label = "period",  run = function() ui.set_period(S.period % #store.periods + 1) end },
+  { icon = "inspect", key = "h l", label = "inspect", run = toggle_inspect },
+  { icon = "board",   key = "⏎",   label = "board",   run = later(function() require("ticker.board").open() end) },
+  { icon = "connect", key = "c",   label = "connect", run = later(function() require("ticker").connect() end), demo = true },
+  { icon = "refresh", key = "R",   label = "refresh", run = function() store.refresh_now() end },
+  { icon = "close",   key = "q",   label = "close",   run = later(function() M.close() end) },
+  { icon = "back",    key = "Esc", label = "back" },
+}
+local hint_actions = {}
+for _, h in ipairs(HINTS) do
+  if h.run then
+    -- the board opens focused; every other button hands focus back to your code
+    local click = h.label == "board" and h.run or from_mouse(h.run)
+    hint_actions[h.label] = { click = click, hover = { id = "sbhint_" .. h.label, redraw = "foot" } }
+  end
+end
+local help_action = {
+  click = from_mouse(function()
+    require("ticker.ui.hints").toggle()
+  end),
+  hover = { id = "sbhelp", redraw = "foot" },
+}
+
+local function shown_hints()
+  local list = {}
+  for _, h in ipairs(HINTS) do
+    if not h.demo or store.mode == "demo" then
+      list[#list + 1] = h
+    end
+  end
+  return list
+end
+
+-- The data source and a help button; with the hints shown, they sit above in two columns.
 function M.foot()
   local P = draw.palette()
+  local hints = require "ticker.ui.hints"
+  local lines = { {} }
+  if hints.shown() then
+    local list, colw = shown_hints(), math.floor(SB.cw / 2)
+    for i = 1, #list, 2 do
+      local line = { pad() }
+      for j = i, math.min(i + 1, #list) do
+        local chunks = hints.chunks(list[j], hint_actions[list[j].label])
+        vim.list_extend(line, chunks)
+        if j == i then
+          push(line, string.rep(" ", math.max(1, colw - draw.width(chunks))), hl(nil))
+        end
+      end
+      lines[#lines + 1] = line
+    end
+    lines[#lines + 1] = {}
+  end
   local left = { pad(), { store.provider.label, hl(P.faint) } }
-  local right = store.mode == "demo" and { { "c", hl(P.dim) }, { " connect", hl(P.faint) }, pad() }
-    or { { "⏎", hl(P.dim) }, { " board", hl(P.faint) }, pad() }
-  return { {}, spread(left, right, SB.W) }
+  lines[#lines + 1] = spread(left, { hints.button(help_action), pad() }, SB.W)
+  return lines
+end
+
+-- lines the foot takes: blank, hints (two to a line) and a blank after them when shown, source line
+local function foot_height()
+  if not require("ticker.ui.hints").shown() then
+    return 2
+  end
+  return 3 + math.ceil(#shown_hints() / 2)
 end
 
 ---------------------------------------------------------------- building
@@ -284,7 +354,7 @@ end
 local function measure()
   SB.W = api.nvim_win_get_width(SB.win)
   SB.cw = SB.W - 2
-  local fixed = 2 + #store.list + 8 + 2 + 1 + 2 -- head, rows, detail, axis + gap, periods, foot
+  local fixed = 2 + #store.list + 8 + 2 + 1 + foot_height() -- head, rows, detail, axis + gap, periods, foot
   local H = math.min(14, api.nvim_win_get_height(SB.win) - fixed)
   SB.H = H >= 3 and H or 0
 end
@@ -310,6 +380,15 @@ local function build()
   volt.gen_data { { buf = SB.buf, layout = layout(), xpad = 0, ns = SB.ns } }
   volt.run(SB.buf, { h = require("volt.state")[SB.buf].h, w = SB.W })
   SB.size = SB.W .. "x" .. api.nvim_win_get_height(SB.win)
+end
+
+-- the foot's height changes with the hints, and Volt fixes heights at build time
+function M.hints_changed()
+  vim.schedule(function()
+    if valid() then
+      build()
+    end
+  end)
 end
 
 local function clear_hover()
@@ -409,6 +488,9 @@ local function set_keys()
   end)
   map("R", store.refresh_now)
   map("q", M.close)
+  map("?", function()
+    require("ticker.ui.hints").toggle()
+  end)
   map("<Esc>", function()
     if SB.cursor then
       SB.cursor = nil

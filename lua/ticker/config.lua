@@ -35,6 +35,11 @@ M.defaults = {
   -- "blocks": always text blocks; "kitty": force pixels (if your terminal is not detected)
   renderer = "auto",
 
+  -- Nerd Font icons on the help button and in the key hints; false shows plain text instead
+  icons = true,
+  -- show the key hints when a view opens; either way ? or the help button toggles them
+  hints = false,
+
   board = { max_width = 100 },
   sidebar = { width = 34, side = "right" },
 }
