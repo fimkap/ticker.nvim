@@ -170,22 +170,66 @@ end
 
 ---------------------------------------------------------------- cell size
 
-local cell
--- Pixel size of one terminal cell, from TIOCGWINSZ on /dev/tty. Falls back to 10×20.
+-- The terminal device of the process drawing Neovim's UI. Plugins run in Neovim's server process, which has no
+-- terminal of its own: the TUI is a separate process (the server's parent) that reports its pid when it attaches.
+-- Returns a path like "/dev/ttys005", or nil.
+function M.tty_name(name)
+  name = vim.trim(name or "")
+  if name:match "^tty[%w]+$" or name:match "^pts/%d+$" then
+    return "/dev/" .. name
+  end
+end
+
+local function ui_tty()
+  local ui = tui()
+  if not ui or not ui.chan then
+    return nil
+  end
+  local ok, info = pcall(api.nvim_get_chan_info, ui.chan)
+  local pid = ok and info.stream == "stdio" and vim.tbl_get(info, "client", "attributes", "pid")
+  if type(pid) ~= "number" then
+    return nil
+  end
+  if jit.os == "Linux" then
+    local link = vim.uv.fs_readlink(("/proc/%d/fd/1"):format(pid))
+    return link and link:match "^/dev/pts/%d+$" and link or nil
+  end
+  -- io.popen blocks without running the event loop, so nothing redraws while a view is drawing
+  local ps = io.popen(("ps -o tty= -p %d 2>/dev/null"):format(pid))
+  if not ps then
+    return nil
+  end
+  local out = ps:read "*a"
+  ps:close()
+  return M.tty_name(out)
+end
+
+local cell, tty_path
+M.cell_source = nil -- where the cell size came from: a tty path, or nil when it is a guess
+
+-- Pixel size of one terminal cell, from TIOCGWINSZ on the UI's terminal. Falls back to a guess of 10×20, which
+-- leaves images soft and slightly letterboxed.
 function M.cell_size()
   if cell then
     return cell[1], cell[2]
   end
-  cell = { 10, 20 }
+  cell, M.cell_source = { 10, 20 }, nil
   local ok, ffi = pcall(require, "ffi")
-  if ok then
-    pcall(ffi.cdef, "struct ticker_winsize { unsigned short row, col, xpixel, ypixel; };")
-    pcall(ffi.cdef, "int open(const char *path, int flags, ...);")
-    pcall(ffi.cdef, "int close(int fd);")
-    pcall(ffi.cdef, "int ioctl(int fd, unsigned long request, ...);")
+  if not ok then
+    return cell[1], cell[2]
+  end
+  pcall(ffi.cdef, "struct ticker_winsize { unsigned short row, col, xpixel, ypixel; };")
+  pcall(ffi.cdef, "int open(const char *path, int flags, ...);")
+  pcall(ffi.cdef, "int close(int fd);")
+  pcall(ffi.cdef, "int ioctl(int fd, unsigned long request, ...);")
+  local linux = jit.os == "Linux"
+  local req = linux and 0x5413 or 0x40087468
+  local flags = linux and (0x100 + 0x800) or (0x20000 + 0x4) -- read-only, O_NOCTTY, O_NONBLOCK
+
+  local function read(path)
+    local size
     pcall(function()
-      local req = jit.os == "Linux" and 0x5413 or 0x40087468
-      local fd = ffi.C.open("/dev/tty", 0)
+      local fd = ffi.C.open(path, flags)
       if fd < 0 then
         return
       end
@@ -193,9 +237,24 @@ function M.cell_size()
       local rc = ffi.C.ioctl(fd, req, ws)
       ffi.C.close(fd)
       if rc == 0 and ws.col > 0 and ws.row > 0 and ws.xpixel > 0 and ws.ypixel > 0 then
-        cell = { ws.xpixel / ws.col, ws.ypixel / ws.row }
+        size = { ws.xpixel / ws.col, ws.ypixel / ws.row }
       end
     end)
+    return size
+  end
+
+  -- /dev/tty when Neovim runs in one process; else the UI's terminal, looked up once per session
+  local size = read "/dev/tty"
+  local source = size and "/dev/tty"
+  if not size then
+    if tty_path == nil then
+      tty_path = ui_tty() or false
+    end
+    size = tty_path and read(tty_path)
+    source = size and tty_path
+  end
+  if size then
+    cell, M.cell_source = size, source
   end
   return cell[1], cell[2]
 end

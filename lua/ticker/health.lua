@@ -69,7 +69,15 @@ function M.check()
   local kitty = require "ticker.kitty"
   if kitty.enabled() then
     local cw, ch = kitty.cell_size()
-    h.ok(("Pixel charts (Kitty graphics) via %s; cell %.1f×%.1f px"):format(kitty.why(), cw, ch))
+    h.ok("Pixel charts (Kitty graphics) via " .. kitty.why())
+    if kitty.cell_source then
+      h.ok(("Cell size %g×%g px, read from %s"):format(cw, ch, kitty.cell_source))
+    else
+      h.warn(
+        "Cell size unknown (the UI's terminal can't be read), guessed as 10×20 px",
+        { "Charts are drawn at that resolution and may look soft or slightly letterboxed" }
+      )
+    end
     if kitty.probe_result then
       local report = kitty.probe_result == "OK" and h.ok or h.info
       report("Terminal's answer to the graphics query: " .. kitty.probe_result)

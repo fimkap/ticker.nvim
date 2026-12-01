@@ -197,6 +197,10 @@ eq("placeholder cell 0,0", kitty.cell(0, 0), "\244\142\187\174\204\133\204\133")
 eq("placeholder cell 1,2", kitty.cell(1, 2), kitty.utf8(0x10EEEE) .. kitty.utf8(0x030D) .. kitty.utf8(0x030E))
 eq("placeholder is one cell wide", vim.fn.strwidth(kitty.cell(5, 7)), 1)
 eq("297 addressable cells", kitty.MAX_CELLS, 297)
+eq("UI terminal on macOS", kitty.tty_name "ttys005\n", "/dev/ttys005")
+eq("UI terminal on Linux", kitty.tty_name " pts/3", "/dev/pts/3")
+eq("no terminal", kitty.tty_name "??", nil)
+eq("only device names", kitty.tty_name "../etc/passwd", nil)
 kitty.sent = {}
 local rgba = string.rep("\255\0\0\255", 64 * 64)
 kitty.transmit(kitty.id(1), rgba, 64, 64, 8, 4)
@@ -448,6 +452,9 @@ kitty.sent = {}
 require("ticker.board").redraw()
 eq("board: nothing re-sent when nothing changed", transmits(), 0)
 
+-- with the cell size read from the terminal, the crosshair is a narrow strip of its own
+kitty.cell_size()
+kitty.cell_source = "test"
 B.cursor = 20
 require("volt").redraw(B.buf, { "quote", "chart" })
 eq("crosshair sends one strip", transmits(), 1)
@@ -469,6 +476,22 @@ B.cursor = 21
 require("volt").redraw(B.buf, { "quote", "chart" })
 eq("moving the crosshair re-sends only the strip", transmits(), 1)
 check("the strip is small", #table.concat(kitty.sent) < 60000, #table.concat(kitty.sent))
+
+-- with a guessed cell size, Kitty could fit a narrow strip differently from the chart: the whole chart is redrawn
+kitty.cell_source = nil
+kitty.sent = {}
+B.cursor = 22
+require("volt").redraw(B.buf, { "quote", "chart" })
+cells = image_cells(B.buf, B.ns)
+local whole = 0
+for _, n in pairs(cells) do
+  if n == B.H * B.cw then
+    whole = whole + 1
+  end
+end
+eq("guessed cell size: one image covers the whole chart", whole, 1)
+eq("guessed cell size: no strip beside it", vim.tbl_count(cells), 13)
+eq("guessed cell size: one image sent", transmits(), 1)
 B.cursor = nil
 kitty.sent = nil
 kitty.enabled = function()

@@ -115,6 +115,7 @@ green above the previous close (for crypto, the price 24 hours ago), red
 below. With text blocks, the crosshair is a dotted column and the cards and
 rows show sparklines.
 
-:checkhealth ticker  shows which renderer is active and why.
+:checkhealth ticker  shows which renderer is active and why, and the cell
+                     size in pixels that images are drawn for.
 
  vim:tw=78:ts=8:ft=help:norl:

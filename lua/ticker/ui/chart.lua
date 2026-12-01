@@ -81,7 +81,13 @@ local function crosshair(owner, img, o, bot, top, color, lw)
   local reach = r + math.max(1.5, lw * 0.9) + 1 -- the dot and its ring
   local side = math.max(1, math.ceil(reach / cell - 0.5))
   local c0, c1 = math.max(1, o.col - side), math.min(o.cw, o.col + side)
-  local key = table.concat({ img.key, o.col, side, P.dim, P.bg }, "|")
+  if not require("ticker.kitty").cell_source then
+    -- Kitty fits each image into its cells keeping its proportions. With a guessed cell size the proportions are
+    -- off, so a narrow strip would be fitted differently from the chart and leave slivers at its sides; the whole
+    -- chart is sent instead, fitted the same way as the chart under it.
+    c0, c1 = 1, o.cw
+  end
+  local key = table.concat({ img.key, o.col, c0, c1, P.dim, P.bg }, "|")
   if strip.key ~= key then
     local x0, x1 = math.floor((c0 - 1) * cell + 0.5), math.floor(c1 * cell + 0.5)
     local rgba = require("ticker.raster").crosshair {
