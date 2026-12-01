@@ -6,5 +6,5 @@ vim.opt.rtp:prepend(root)
 vim.g.base46_cache = vim.env.BASE46_CACHE or (vim.fn.stdpath "data" .. "/base46/")
 vim.o.termguicolors = true
 vim.o.mouse = "a"
-vim.cmd("runtime plugin/ticker.lua")
+vim.cmd "runtime plugin/ticker.lua"
 return { root = root }

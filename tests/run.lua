@@ -86,7 +86,11 @@ eq("stock day_t", q.AAPL and q.AAPL.day_t, time.utc(2026, 12, 1, 5, 0, 0))
 eq("stock bad entry skipped", q.NOPE, nil)
 eq("stock missing skipped", q.MISSING, nil)
 
-local crypto_body = { snapshots = { ["BTC/USD"] = { latestTrade = { p = 59660.7, t = "2026-11-30T23:49:23Z" }, prevDailyBar = { c = 59946.29 } } } }
+local crypto_body = {
+  snapshots = {
+    ["BTC/USD"] = { latestTrade = { p = 59660.7, t = "2026-11-30T23:49:23Z" }, prevDailyBar = { c = 59946.29 } },
+  },
+}
 local cq = alpaca.parse_snapshots(crypto_body, { "BTC/USD" }, true)
 eq("crypto price", cq["BTC/USD"] and cq["BTC/USD"].price, 59660.7)
 eq("crypto under snapshots", next(alpaca.parse_snapshots(crypto_body, { "BTC/USD" }, false)), nil)
@@ -112,7 +116,8 @@ eq("trim none for daily", alpaca.trim(bars, { step = 86400 }), bars)
 ---------------------------------------------------------------- keys
 
 local keys = require "ticker.keys"
-local saved_env = { vim.env.TICKER_ALPACA_KEY_ID, vim.env.TICKER_ALPACA_SECRET, vim.env.APCA_API_KEY_ID, vim.env.APCA_API_SECRET_KEY }
+local saved_env =
+  { vim.env.TICKER_ALPACA_KEY_ID, vim.env.TICKER_ALPACA_SECRET, vim.env.APCA_API_KEY_ID, vim.env.APCA_API_SECRET_KEY }
 vim.env.TICKER_ALPACA_KEY_ID, vim.env.TICKER_ALPACA_SECRET, vim.env.APCA_API_KEY_ID, vim.env.APCA_API_SECRET_KEY =
   nil, nil, nil, nil
 local data_home = vim.fn.stdpath "data"
@@ -155,9 +160,12 @@ local rgba = string.rep("\255\0\0\255", 64 * 64)
 kitty.transmit(kitty.id(1), rgba, 64, 64, 8, 4)
 local wire = table.concat(kitty.sent)
 check("transmit deletes the old image first", wire:find("^\27_Ga=d,d=I,i=" .. kitty.id(1)), wire:sub(1, 40))
-check("transmit creates a virtual placement", wire:find("a=T,U=1,q=2,f=32,s=64,v=64,i=" .. kitty.id(1) .. ",c=8,r=4", 1, true))
+check(
+  "transmit creates a virtual placement",
+  wire:find("a=T,U=1,q=2,f=32,s=64,v=64,i=" .. kitty.id(1) .. ",c=8,r=4", 1, true)
+)
 check("transmit compresses", wire:find(",o=z", 1, true))
-check("transmit ends the last chunk", wire:find("m=0;[^\27]*\27\\$"))
+check("transmit ends the last chunk", wire:find "m=0;[^\27]*\27\\$")
 local big = {}
 math.randomseed(7)
 for i = 1, 300 * 300 do

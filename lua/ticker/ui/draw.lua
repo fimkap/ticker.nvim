@@ -151,7 +151,8 @@ function M.status(store, compact)
     return compact and { { "● ", hl(P.down) }, { "key", hl(P.dim) } }
       or { { "● ", hl(P.down) }, { "Key rejected · :Ticker connect", hl(P.dim) } }
   end
-  return compact and { { "◌ ", hl(P.faint) }, { "…", hl(P.dim) } } or { { "◌ ", hl(P.faint) }, { "Updating", hl(P.dim) } }
+  return compact and { { "◌ ", hl(P.faint) }, { "…", hl(P.dim) } }
+    or { { "◌ ", hl(P.faint) }, { "Updating", hl(P.dim) } }
 end
 
 ---------------------------------------------------------------- block digits

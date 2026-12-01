@@ -72,7 +72,11 @@ function M.connect()
   end
 
   vim.notify("ticker: checking the key…", vim.log.levels.INFO)
-  local provider = require("ticker.providers.alpaca").new("stocks", { id = id, secret = secret }, require("ticker.config").options.alpaca)
+  local provider = require("ticker.providers.alpaca").new(
+    "stocks",
+    { id = id, secret = secret },
+    require("ticker.config").options.alpaca
+  )
   provider:quotes({ "SPY" }, function(err)
     if err then
       local why = err.kind == "auth" and "Alpaca rejected the key"

@@ -64,7 +64,12 @@ function M.quote()
   if not v then
     local digits = draw.big(q and fmt.plain(q.price) or "--.--")
     local g = hl(q and P.text or P.faint)
-    return { { { digits[1], g } }, { { digits[2], g }, gap, { " " .. store.caption(S.period), hl(P.dim) } }, { { digits[3], g } }, {} }
+    return {
+      { { digits[1], g } },
+      { { digits[2], g }, gap, { " " .. store.caption(S.period), hl(P.dim) } },
+      { { digits[3], g } },
+      {},
+    }
   end
 
   local col = cross(v)

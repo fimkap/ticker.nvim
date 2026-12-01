@@ -86,7 +86,10 @@ function M.area(o)
     local i = math.floor(u)
     local t = u - i
     local t2, t3 = t * t, t * t * t
-    return (2 * t3 - 3 * t2 + 1) * ys[i] + (t3 - 2 * t2 + t) * m[i] + (-2 * t3 + 3 * t2) * ys[i + 1] + (t3 - t2) * m[i + 1]
+    return (2 * t3 - 3 * t2 + 1) * ys[i]
+      + (t3 - 2 * t2 + t) * m[i]
+      + (-2 * t3 + 3 * t2) * ys[i + 1]
+      + (t3 - t2) * m[i + 1]
   end
 
   -- a full chart runs edge to edge; a session in progress stops at its last point

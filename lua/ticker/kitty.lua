@@ -137,7 +137,10 @@ function M.detect()
   elseif prog == "ghostty" or term == "xterm-ghostty" or vim.env.GHOSTTY_RESOURCES_DIR then
     return { ok = true, why = "Ghostty" }
   end
-  return { ok = false, why = ("%s doesn't support Kitty graphics with placeholders"):format(prog ~= "" and prog or term) }
+  return {
+    ok = false,
+    why = ("%s doesn't support Kitty graphics with placeholders"):format(prog ~= "" and prog or term),
+  }
 end
 
 -- Ask the terminal whether it understands the protocol. The answer only feeds :checkhealth;

@@ -53,7 +53,8 @@ function P:sym(sym)
     local k = meta.known[sym] or {}
     local h = hash(sym)
     local price = k.price or (20 + h % 400 + (h % 100) / 100)
-    s = { price = price, base = price, vol = k.vol or 0.02, drift = k.drift or 0.1, volume = k.volume, shares = k.shares }
+    s =
+      { price = price, base = price, vol = k.vol or 0.02, drift = k.drift or 0.1, volume = k.volume, shares = k.shares }
     self.syms[sym] = s
   end
   return s

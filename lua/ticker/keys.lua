@@ -29,7 +29,9 @@ local function keychain(account)
     return nil
   end
   local ok, res = pcall(function()
-    return vim.system({ "security", "find-generic-password", "-s", SERVICE, "-a", account, "-w" }, { text = true }):wait(3000)
+    return vim
+      .system({ "security", "find-generic-password", "-s", SERVICE, "-a", account, "-w" }, { text = true })
+      :wait(3000)
   end)
   if ok and res and res.code == 0 then
     return present(vim.trim(res.stdout or ""))
