@@ -51,6 +51,15 @@ function M.set_palette()
     }
   end
 
+  -- your own colours over the theme's (config `colors`)
+  for k, v in pairs(require("ticker.config").options.colors or {}) do
+    if v:sub(1, 1) == "#" then
+      P[k] = v
+    else
+      P[k] = hex(api.nvim_get_hl(0, { name = v, link = false }).fg) or P[k]
+    end
+  end
+
   P.rule = mix(P.faint, P.bg, 45)
   P.selected = mix(P.accent, P.card, 84)
   hl_cache = {}

@@ -93,12 +93,21 @@ require("ticker").setup {
   renderer = "auto",                        -- "auto" | "blocks" | "kitty"
   icons = true,                             -- Nerd Font icons on the help button and hints; false for plain text
   hints = false,                            -- show the key hints when a view opens (? toggles them either way)
+  colors = {},                              -- your own colours in place of the theme's (below)
   board = { max_width = 100 },
   sidebar = { width = 34, side = "right" },
 }
 ```
 
 A watchlist entry can carry a display name: `{ "SPY", name = "S&P 500" }`.
+
+**Colours:** Ticker draws with your colour scheme's green, red and blue (with NvChad, the base46 theme's). On a pastel theme, rises and falls can look washed out; set your own:
+
+```lua
+colors = { up = "#26a69a", down = "#ef5350", accent = "#42a5f5" },
+```
+
+`up` colours rises, `down` falls, and `accent` the selected symbol and period and the price at the crosshair. Each is `"#rrggbb"` or the name of a highlight group whose colour to use, such as `down = "DiagnosticError"`. Any you leave out follow the theme, and all of them follow it when you switch themes.
 
 ## Security and privacy
 

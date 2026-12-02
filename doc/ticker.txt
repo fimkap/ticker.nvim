@@ -92,6 +92,7 @@ CONFIGURATION                                                  *ticker-config*
     renderer = "auto",   -- "auto" | "blocks" | "kitty"
     icons = true,        -- Nerd Font icons; false for plain text
     hints = false,       -- show the key hints when a view opens
+    colors = {},         -- up, down, accent: "#rrggbb" or a highlight group
     board = { max_width = 100 },
     sidebar = { width = 34, side = "right" },
   }
@@ -99,6 +100,14 @@ CONFIGURATION                                                  *ticker-config*
 A watchlist entry can be `{ "SPY", name = "S&P 500" }`.
 `price = "trade"` sets both kinds at once. `refresh.live` and `refresh.crypto`
 are at least 5 s, `refresh.closed` at least 60 s.
+
+Ticker draws with your colour scheme's green, red and blue (with NvChad, the
+base46 theme's). `colors` replaces them: `up` for rises, `down` for falls,
+`accent` for the selected symbol and period and the price at the crosshair.
+Each is "#rrggbb" or the name of a highlight group whose foreground to use.
+Unset ones follow the theme. >lua
+  colors = { up = "#26a69a", down = "#ef5350", accent = "DiagnosticInfo" },
+<
 
 ==============================================================================
 CHARTS                                                         *ticker-charts*

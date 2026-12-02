@@ -135,7 +135,41 @@ vim.notify = real_notify
 eq("a bad price falls back", opts.price.crypto, "mid")
 check("a bad price warns", warned and warned:find("price.crypto", 1, true) ~= nil, warned)
 eq("crypto refresh has a floor", opts.refresh.crypto, 5)
-config.setup {}
+
+-- your own colours over the theme's
+eq("no colours by default", next(config.setup({}).colors), nil)
+local warnings = {}
+vim.notify = function(msg)
+  warnings[#warnings + 1] = msg
+end
+opts = config.setup { colors = { up = "#26A69A", down = "TickerTestDown", accent = "#abc", gold = "#ffd700" } }
+vim.notify = real_notify
+eq("a hex colour is kept", opts.colors.up, "#26a69a")
+eq("a highlight group is kept", opts.colors.down, "TickerTestDown")
+eq("a short hex is dropped", opts.colors.accent, nil)
+eq("an unknown colour is dropped", opts.colors.gold, nil)
+check(
+  "bad colours warn",
+  #warnings == 2
+    and table.concat(warnings, "\n"):find("colors.accent", 1, true)
+    and table.concat(warnings, "\n"):find("colors.gold", 1, true),
+  table.concat(warnings, "\n")
+)
+do
+  vim.api.nvim_set_hl(0, "TickerTestDown", { fg = 0xef5350 })
+  local draw = require "ticker.ui.draw"
+  config.setup {}
+  local theme = vim.deepcopy(draw.set_palette())
+  config.setup { colors = { up = "#26a69a", down = "TickerTestDown" } }
+  local pal = draw.set_palette()
+  eq("the palette takes a hex colour", pal.up, "#26a69a")
+  eq("the palette takes a group's colour", pal.down, "#ef5350")
+  eq("unset colours follow the theme", pal.accent, theme.accent)
+  config.setup { colors = { up = "NoSuchGroup" } }
+  eq("a group without a colour keeps the theme's", draw.set_palette().up, theme.up)
+  config.setup {}
+  draw.set_palette()
+end
 
 -- three New York days of 30-minute bars with pre-market and after-hours, keep the last session's regular hours
 local bars = { t = {}, c = {} }

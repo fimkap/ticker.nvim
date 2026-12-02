@@ -40,6 +40,10 @@ M.defaults = {
   -- show the key hints when a view opens; either way ? or the help button toggles them
   hints = false,
 
+  -- Colours in place of your theme's: up (rises), down (falls), accent (the selection, the price at the crosshair).
+  -- Each is "#rrggbb" or a highlight group's name, whose foreground is used. Unset ones follow the theme.
+  colors = {},
+
   board = { max_width = 100 },
   sidebar = { width = 34, side = "right" },
 }
@@ -73,6 +77,28 @@ function M.setup(opts)
       o.price[k] = default
     end
   end
+
+  local colors = {}
+  if type(o.colors) ~= "table" then
+    vim.notify('ticker.nvim: colors must be a table like { up = "#26a69a" }', vim.log.levels.WARN)
+  else
+    for k, v in pairs(o.colors) do
+      if k ~= "up" and k ~= "down" and k ~= "accent" then
+        vim.notify(
+          ("ticker.nvim: colors.%s is not a colour Ticker uses (up, down, accent)"):format(k),
+          vim.log.levels.WARN
+        )
+      elseif type(v) ~= "string" or v == "" or (v:sub(1, 1) == "#" and not v:match "^#%x%x%x%x%x%x$") then
+        vim.notify(
+          ('ticker.nvim: colors.%s must be "#rrggbb" or a highlight group, not %s'):format(k, vim.inspect(v)),
+          vim.log.levels.WARN
+        )
+      else
+        colors[k] = v:lower():match "^#" and v:lower() or v
+      end
+    end
+  end
+  o.colors = colors
 
   -- protect the free tiers' rate limits
   o.refresh.live = math.max(5, tonumber(o.refresh.live) or 15)
