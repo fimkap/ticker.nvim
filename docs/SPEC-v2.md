@@ -7,6 +7,8 @@ Status (2026-12-01): stage 1 is built in this repository: the board and the side
 
 Built as specified, with these differences:
 
+- **Dimming** behind the board is a black float blended over the editor, tinted with a trace of the theme's background. Neovim caches blended colours across theme changes; a dim colour that never changes would keep blending in the old theme's background (seen as dark blocks behind the board after switching themes), and the tint makes each theme's dim a new colour.
+- **The terminal cursor** is hidden while the board has focus ('guicursor' set to a fully transparent highlight, restored on leaving), so it doesn't sit in the board's first cell.
 - **Loading** shows a braille spinner in the header and in an empty chart. It runs only while something is loading: each frame redraws just the sections that drew a spinner, and the timer stops when none did. A period that arrived empty says so instead of spinning, and so does a chart whose data can't be reached.
 - **Market tabs** carry a Nerd Font icon each (a line chart, a bitcoin) and sit over a rule with an accent bar under the one shown, like the period slider's marker. Without a key, Stocks carries a lock, and picking it starts `:Ticker connect`.
 - **Stocks and crypto** are two markets you switch between (`m`, tabs above the watchlist, `:Ticker stocks` / `:Ticker crypto`), not a demo that a key replaces. Crypto stays keyless even with a key; `market` picks the one the views open on, and a switch lasts until Neovim exits.

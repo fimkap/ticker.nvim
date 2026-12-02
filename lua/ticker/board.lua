@@ -491,7 +491,25 @@ local function clear_hover()
   end
 end
 
+-- No terminal cursor in the board: it would sit in the first cell as a stray mark. A cursor whose highlight is
+-- fully transparent is hidden; your 'guicursor' comes back when you leave the board.
+local function hide_cursor()
+  if not B.guicursor then
+    B.guicursor = vim.o.guicursor
+    api.nvim_set_hl(0, "TickerHiddenCursor", { blend = 100, nocombine = true })
+    vim.o.guicursor = "a:TickerHiddenCursor"
+  end
+end
+
+local function show_cursor()
+  if B.guicursor then
+    vim.o.guicursor = B.guicursor
+    B.guicursor = nil
+  end
+end
+
 local function cleanup()
+  show_cursor()
   store.unsubscribe "board"
   chart.release "board"
   vim.on_key(nil, B.key_ns)
@@ -523,8 +541,24 @@ function M.rebuild()
   end
 end
 
+-- The dimming over the editor: black with a trace of the theme's background. The trace matters: Neovim keeps
+-- blended colours cached across theme changes, keyed by the highlights involved, so a dim colour that never
+-- changed would keep blending in the old theme's background, leaving dark blocks behind the board.
+local function dim_hl()
+  local bg = api.nvim_get_hl(0, { name = "Normal", link = false }).bg
+  local tint = draw.mix("#000000", bg and ("#%06x"):format(bg) or draw.palette().bg, 10)
+  local ns = api.nvim_create_namespace "ticker_dim"
+  api.nvim_set_hl(ns, "Normal", { bg = tint })
+  api.nvim_set_hl(ns, "EndOfBuffer", { fg = tint })
+  return ns
+end
+
 function M.restyle()
   if valid() then
+    if B.guicursor then
+      api.nvim_set_hl(0, "TickerHiddenCursor", { blend = 100, nocombine = true }) -- a theme change clears it
+    end
+    dim_hl()
     draw.window_hl(B.ns)
     M.redraw()
   end
@@ -661,10 +695,7 @@ function M.open()
     focusable = false,
     zindex = 40,
   })
-  local dim_ns = api.nvim_create_namespace "ticker_dim"
-  api.nvim_set_hl(dim_ns, "Normal", { bg = "#000000" })
-  api.nvim_set_hl(dim_ns, "EndOfBuffer", { fg = "#000000" })
-  api.nvim_win_set_hl_ns(B.dim_win, dim_ns)
+  api.nvim_win_set_hl_ns(B.dim_win, dim_hl())
   vim.wo[B.dim_win].winblend = 35
 
   B.win = api.nvim_open_win(B.buf, true, {
@@ -684,6 +715,9 @@ function M.open()
   require("volt.events").add(B.buf)
   volt.mappings { bufs = { B.buf, B.dim_buf }, winclosed_event = true, after_close = cleanup }
   set_keys()
+  hide_cursor()
+  api.nvim_create_autocmd("BufEnter", { buffer = B.buf, callback = hide_cursor })
+  api.nvim_create_autocmd("BufLeave", { buffer = B.buf, callback = show_cursor })
 
   -- leaving the board with the mouse clears its hover state
   local mouse_move = vim.keycode "<MouseMove>"

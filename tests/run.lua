@@ -386,11 +386,14 @@ local ticker = require "ticker"
 ticker.setup { provider = "sim", renderer = "blocks" }
 local store, S = require "ticker.store", require "ticker.state"
 
+local guicursor = vim.o.guicursor
 ticker.open()
 vim.wait(3000, function()
   return store.bars.SPY and store.bars.SPY["1D"] and store.quotes.SPY ~= nil
 end, 20)
 check("board opens", S.board.win and api.nvim_win_is_valid(S.board.win))
+eq("no terminal cursor in the board", vim.o.guicursor, "a:TickerHiddenCursor")
+eq("a hidden cursor", api.nvim_get_hl(0, { name = "TickerHiddenCursor" }).blend, 100)
 check("board has 12 cards", #store.list == 12, #store.list)
 check("board chart sized", S.board.H >= 4 and S.board.cw > 40, S.board.H)
 local v = store.view(S.sym, S.period, S.board.cw)
@@ -476,6 +479,20 @@ check("price in blocks: the unit on the last row", pl[3][2] and pl[3][2][1] == "
 pl = price.lines { owner = "board", val = 681.2, color = "#ffffff", width = 8, rows = 3 }
 eq("price with no room for blocks: bold text", pl[1][1][1], "681.20")
 eq("price with no room for blocks: still three rows", #pl, 3)
+
+-- the dimming behind the board carries a trace of the theme's background, so a theme change gets fresh blends
+do
+  local normal = api.nvim_get_hl(0, { name = "Normal", link = false })
+  local dim_ns = api.nvim_create_namespace "ticker_dim"
+  api.nvim_set_hl(0, "Normal", vim.tbl_extend("force", normal, { bg = "#ffffff" }))
+  require("ticker.board").restyle()
+  eq("the dim follows a light theme", ("#%06x"):format(api.nvim_get_hl(dim_ns, { name = "Normal" }).bg), "#191919")
+  api.nvim_set_hl(0, "Normal", vim.tbl_extend("force", normal, { bg = "#20202a" }))
+  require("ticker.board").restyle()
+  eq("and a dark one", ("#%06x"):format(api.nvim_get_hl(dim_ns, { name = "Normal" }).bg), "#030304")
+  api.nvim_set_hl(0, "Normal", normal)
+  require("ticker.board").restyle()
+end
 
 -- a tick flashes the price green or red
 store.flash[S.sym] = "up"
@@ -660,6 +677,7 @@ end
 ticker.close()
 vim.wait(100)
 check("board closes", not (S.board.win and api.nvim_win_is_valid(S.board.win)))
+eq("your cursor is back", vim.o.guicursor, guicursor)
 check("store keeps running for the sidebar", store.running())
 require("ticker.sidebar").close()
 vim.wait(100)

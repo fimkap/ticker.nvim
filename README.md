@@ -2,20 +2,39 @@
 
 A market board and sidebar for Neovim, built with [Volt](https://github.com/nvzone/volt).
 
+<p align="center">
+  <img src="docs/screenshots/board-dark.png" width="720" alt="The board in Kitty: NVIDIA's day as a pixel chart with the crosshair at 14:18, the day's stats, and the stock watchlist as cards with small day charts">
+</p>
+
 - **Board:** a centred float with one symbol's chart, a period slider (1D to 5Y), key stats and a grid of cards.
 - **Sidebar:** a split beside your code with the watchlist as rows and the selected symbol's chart below. It never takes focus by itself, and mouse clicks hand focus back to your code.
 - **Live stocks and crypto:** stocks come from [Alpaca](https://alpaca.markets) with your own free API key; crypto needs no key. Switch between them with `m` or the tabs above the watchlist, where an accent bar marks the one shown.
-- **Pixel charts** in terminals that speak the Kitty graphics protocol (Kitty, Ghostty): an anti-aliased curve over a gradient, drawn in Lua, with a dotted crosshair and a dot that follows the line. Each card and sidebar row gets a small chart of the day, green above the previous close and red below, and the price is set in JetBrains Mono Light, two rows tall. Other terminals get charts and digits made of text blocks.
+- **Charts in any terminal:** charts, sparklines and large digits made of text blocks work everywhere.
+- **Pixel charts** on top, in terminals that speak the Kitty graphics protocol (Kitty, Ghostty): an anti-aliased curve over a gradient, drawn in Lua, with a dotted crosshair and a dot that follows the line. Each card and sidebar row gets a small chart of the day, green above the previous close and red below, and the price is set in JetBrains Mono Light, two rows tall.
 - **Quiet by default:** key hints appear only when you ask for them, with Nerd Font icons.
 - **Theme-aware:** colours come from your base46 theme (NvChad) or your highlight groups, and follow theme changes.
 
+## Screenshots
+
+The sidebar beside your code, with a small chart of the day on every row:
+
+![The sidebar on the right of the editor: the stock watchlist with prices, changes and small day charts, and NVIDIA's day below](docs/screenshots/sidebar.webp)
+
+The board in a light theme, with the crosshair on the S&P 500 fund at 13:06:
+
+<p align="center">
+  <img src="docs/screenshots/board-light.png" width="720" alt="The board in a light theme: SPY's day with the crosshair at 13:06, the day's stats, and the stock watchlist as cards">
+</p>
+
 ## Requirements
 
-- Neovim 0.10 or newer (pixel charts need 0.12)
+- Neovim 0.10 or newer
 - [nvzone/volt](https://github.com/nvzone/volt)
 - `curl`
-- For pixel charts: Kitty or Ghostty, `termguicolors` on, and `ambiwidth=single`
+- Optional, for pixel charts: Kitty or Ghostty, Neovim 0.12, `termguicolors` on, and `ambiwidth=single`. Without them, the charts are text blocks.
 - For the icons: a [Nerd Font](https://www.nerdfonts.com) (or set `icons = false`)
+
+The pixel charts and the large price need no particular font: Ticker draws them itself.
 
 ## Install
 
