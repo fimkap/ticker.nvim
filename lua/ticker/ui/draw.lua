@@ -137,8 +137,9 @@ end
 
 ---------------------------------------------------------------- feed status
 
--- `● Live  14:32`, `○ Closed  Fri 16:00`, … The compact form drops the words.
-function M.status(store, compact)
+-- `● Live  14:32`, `○ Closed  Fri 16:00`, `⠹ Loading`, … The compact form drops the words.
+-- `where` ({ view, section }) is where it is drawn, so the spinner can redraw it.
+function M.status(store, compact, where)
   local hl, st = M.hl, store.status
   local now = require("ticker.time").fmt(os.time(), "hm")
   local function at(t)
@@ -147,7 +148,7 @@ function M.status(store, compact)
 
   if st.state == "live" then
     local dot = store.pulse and M.tint(P.up, 0.45) or P.up -- breathes with every update
-    local word = store.provider.session and "Live" or (store.mode == "demo" and "Live · 24/7" or "Live")
+    local word = store.provider.session and "Live" or (store.mode == "crypto" and "Live · 24/7" or "Live")
     return compact and { { "● ", hl(dot) }, { now, hl(P.dim) } }
       or { { "● ", hl(dot) }, { word .. "  ", hl(P.dim) }, { now, hl(P.text) } }
   elseif st.state == "closed" then
@@ -160,8 +161,9 @@ function M.status(store, compact)
     return compact and { { "● ", hl(P.down) }, { "key", hl(P.dim) } }
       or { { "● ", hl(P.down) }, { "Key rejected · :Ticker connect", hl(P.dim) } }
   end
-  return compact and { { "◌ ", hl(P.faint) }, { "…", hl(P.dim) } }
-    or { { "◌ ", hl(P.faint) }, { "Updating", hl(P.dim) } }
+  local frame = require("ticker.ui.spinner").frame(where[1], where[2])
+  return compact and { { frame .. " ", hl(P.accent) }, { "…", hl(P.dim) } }
+    or { { frame .. " ", hl(P.accent) }, { "Loading", hl(P.dim) } }
 end
 
 ---------------------------------------------------------------- block digits
@@ -220,7 +222,7 @@ end
 
 -- H rows of an area chart drawn with eighth blocks.
 -- o: { v = view or nil, H, cw, col = crosshair column, action, labels = { w, fmt } (price labels on the right),
---      message = text shown while there is no data }
+--      message = text shown while there is no data, spinner = a spinner frame before it while loading }
 function M.chart(o)
   local hl, push = M.hl, M.push
   local H, cw, v = o.H, o.cw, o.v
@@ -232,10 +234,13 @@ function M.chart(o)
     for r = 1, H do
       local line = {}
       local msg = r == mid and o.message or ""
-      local pad = math.floor((cw - M.strw(msg)) / 2)
+      local spin = r == mid and o.spinner and o.spinner .. " " or ""
+      local w = M.strw(spin .. msg)
+      local pad = math.floor((cw - w) / 2)
       push(line, string.rep(" ", pad), empty, o.action)
+      push(line, spin, hl(P.accent), o.action)
       push(line, msg, hl(P.faint), o.action)
-      push(line, string.rep(" ", cw - pad - M.strw(msg)), empty, o.action)
+      push(line, string.rep(" ", cw - pad - w), empty, o.action)
       lines[r] = line
     end
     return lines

@@ -33,6 +33,13 @@ function M.redraw(what)
   end
 end
 
+-- Redraw only these sections (the spinner's frames).
+function M.redraw_sections(names)
+  if valid() then
+    volt.redraw(SB.buf, names)
+  end
+end
+
 local function pad()
   return { PAD[1], hl(nil) }
 end
@@ -66,12 +73,34 @@ end
 
 ---------------------------------------------------------------- head
 
+local tab_actions = {}
+local function tab_action(market)
+  tab_actions[market] = tab_actions[market]
+    or {
+      click = from_mouse(function()
+        store.set_market(market)
+      end),
+      hover = { id = "sbtab_" .. market, redraw = "head" },
+    }
+  return tab_actions[market]
+end
+
 function M.head()
-  local P = draw.palette()
-  local title = store.mode == "demo" and "Crypto" or "Watchlist"
-  local right = draw.status(store, true)
+  local right = draw.status(store, true, { "ticker.sidebar", "head" })
   right[#right + 1] = pad()
-  return { spread({ pad(), { title, hl(P.dim, nil, true) } }, right, SB.W), {} }
+  local left = { pad() }
+  local tabs, at, w = ui.market_tabs(tab_action, "Watchlist")
+  if store.mode ~= "sim" and draw.width(left) + draw.width(tabs) + 1 + draw.width(right) > SB.W then
+    -- too narrow for both tabs: the one shown, which switches when clicked
+    local P, other = draw.palette(), store.mode == "stocks" and "crypto" or "stocks"
+    local label = (require("ticker.ui.hints").icon(store.mode) or "")
+      .. (store.mode == "stocks" and "Stocks" or "Crypto")
+    tabs, at, w = { { label, hl(P.text, nil, true), tab_action(other) } }, 0, draw.strw(label)
+  end
+  vim.list_extend(left, tabs)
+  local rule = { pad() }
+  vim.list_extend(rule, ui.tab_rule(at, w, SB.cw))
+  return { spread(left, right, SB.W), rule }
 end
 
 ---------------------------------------------------------------- rows
@@ -204,13 +233,18 @@ local chart_action = {
 function M.chart()
   local P = draw.palette()
   local v = view()
+  local message, spinner
+  if not (v and v.n > 0) then
+    message, spinner = store.empty_chart(S.sym, S.period, "ticker.sidebar")
+  end
   local lines = chart.lines("side", {
     v = v,
     H = SB.H,
     cw = SB.cw,
     col = cross(v),
     action = chart_action,
-    message = store.status.state == "auth" and "Key rejected" or "Loading…",
+    message = message,
+    spinner = spinner,
   })
   for _, line in ipairs(lines) do
     table.insert(line, 1, pad())
@@ -289,7 +323,8 @@ local HINTS = {
   { icon = "period",  key = "1-6", label = "period",  run = function() ui.set_period(S.period % #store.periods + 1) end },
   { icon = "inspect", key = "h l", label = "inspect", run = toggle_inspect },
   { icon = "board",   key = "⏎",   label = "board",   run = later(function() require("ticker.board").open() end) },
-  { icon = "connect", key = "c",   label = "connect", run = later(function() require("ticker").connect() end), demo = true },
+  { icon = "market",  key = "m",   label = "market",  run = function() store.toggle_market() end, live = true },
+  { icon = "connect", key = "c",   label = "connect", run = later(function() require("ticker").connect() end), keyless = true },
   { icon = "refresh", key = "R",   label = "refresh", run = function() store.refresh_now() end },
   { icon = "close",   key = "q",   label = "close",   run = later(function() M.close() end) },
   { icon = "back",    key = "Esc", label = "back" },
@@ -310,13 +345,7 @@ local help_action = {
 }
 
 local function shown_hints()
-  local list = {}
-  for _, h in ipairs(HINTS) do
-    if not h.demo or store.mode == "demo" then
-      list[#list + 1] = h
-    end
-  end
-  return list
+  return vim.tbl_filter(require("ticker.ui.hints").applies, HINTS)
 end
 
 -- The data source and a help button; with the hints shown, they sit above in two columns.
@@ -491,6 +520,7 @@ local function set_keys()
   map("c", function()
     require("ticker").connect()
   end)
+  map("m", store.toggle_market)
   map("R", store.refresh_now)
   map("q", M.close)
   map("?", function()

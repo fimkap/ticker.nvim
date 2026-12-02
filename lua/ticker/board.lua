@@ -31,6 +31,13 @@ function M.redraw(what)
   end
 end
 
+-- Redraw only these sections (the spinner's frames).
+function M.redraw_sections(names)
+  if valid() then
+    volt.redraw(B.buf, names)
+  end
+end
+
 ---------------------------------------------------------------- state helpers
 
 local function view()
@@ -52,7 +59,7 @@ function M.header()
   local P = draw.palette()
   local info = store.info[S.sym]
   local left = { { info.name, hl(P.text, nil, true) }, { "  " .. info.sym, hl(P.dim) } }
-  return { spread(left, draw.status(store), B.w), {} }
+  return { spread(left, draw.status(store, false, { "ticker.board", "header" }), B.w), {} }
 end
 
 ---------------------------------------------------------------- price
@@ -126,13 +133,18 @@ function M.chart()
   local P = draw.palette()
   local v = view()
   local like = store.quotes[S.sym] and store.quotes[S.sym].price
+  local message, spinner
+  if not (v and v.n > 0) then
+    message, spinner = store.empty_chart(S.sym, S.period, "ticker.board", true)
+  end
   local lines = chart.lines("board", {
     v = v,
     H = B.H,
     cw = B.cw,
     col = cross(v),
     action = chart_action,
-    message = store.status.state == "auth" and "Alpaca rejected the key" or "Loading…",
+    message = message,
+    spinner = spinner,
     labels = {
       w = B.w,
       fmt = function(x)
@@ -227,10 +239,22 @@ end
 
 ---------------------------------------------------------------- watchlist
 
+local tab_actions = {}
+local function tab_action(market)
+  tab_actions[market] = tab_actions[market]
+    or {
+      click = function()
+        store.set_market(market)
+      end,
+      hover = { id = "tab_" .. market, redraw = "title" },
+    }
+  return tab_actions[market]
+end
+
+-- The market tabs, then a rule with an accent bar under the one shown
 function M.title()
-  local P = draw.palette()
-  local label = store.mode == "demo" and "Crypto" or "Watchlist"
-  return { { { label, hl(P.dim) }, { " " .. string.rep("─", B.w - #label - 1), hl(P.rule) } }, {} }
+  local tabs, at, w = ui.market_tabs(tab_action, "Watchlist")
+  return { tabs, ui.tab_rule(at, w, B.w) }
 end
 
 local card_actions = {}
@@ -365,8 +389,9 @@ local HINTS = {
   { icon = "period",  key = "1-6", label = "period",  keep = 5, run = function() ui.set_period(S.period % #store.periods + 1) end },
   { icon = "inspect", key = "h l", label = "inspect", keep = 3, run = toggle_inspect },
   { icon = "next",    key = "⇥",   label = "next",    keep = 4, run = function() ui.cycle(1) end },
+  { icon = "market",  key = "m",   label = "market",  keep = 2, run = function() store.toggle_market() end, live = true },
   { icon = "sidebar", key = "s",   label = "sidebar", keep = 2, run = later(function() require("ticker.sidebar").toggle() end) },
-  { icon = "connect", key = "c",   label = "connect", keep = 1, run = later(function() require("ticker").connect() end), demo = true },
+  { icon = "connect", key = "c",   label = "connect", keep = 1, run = later(function() require("ticker").connect() end), keyless = true },
   { icon = "refresh", key = "R",   label = "refresh", keep = 0, run = function() store.refresh_now() end },
   { icon = "close",   key = "q",   label = "close",   keep = 6, run = later(function() M.close() end) },
 }
@@ -390,12 +415,7 @@ function M.footer()
     return { {}, spread({ { store.provider.label, hl(P.faint) } }, right, B.w) }
   end
 
-  local list = {}
-  for _, h in ipairs(HINTS) do
-    if not h.demo or store.mode == "demo" then
-      list[#list + 1] = h
-    end
-  end
+  local list = vim.tbl_filter(hints.applies, HINTS)
   local left = hints.fit(list, B.w - draw.width(right) - 2, function(shown)
     local out = {}
     for i, h in ipairs(shown) do
@@ -576,6 +596,7 @@ local function set_keys()
   map("c", function()
     require("ticker").connect()
   end)
+  map("m", store.toggle_market)
   map("R", store.refresh_now)
   map("?", function()
     require("ticker.ui.hints").toggle()

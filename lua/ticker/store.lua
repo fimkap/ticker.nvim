@@ -18,7 +18,8 @@ M.periods = {
 -- how long each period's bars stay fresh, in seconds
 local TTL = { ["1D"] = 300, ["5D"] = 1800, ["1M"] = 3600, ["6M"] = 21600, ["1Y"] = 21600, ["5Y"] = 86400 }
 
-M.mode = nil -- "demo" (keyless crypto) | "stocks" (your Alpaca key) | "sim"
+M.mode = nil -- "stocks" (your Alpaca key) | "crypto" (no key needed) | "sim"
+M.market = nil -- the market you switched to ("stocks" | "crypto"); nil until you switch, then config.market
 M.provider = nil
 M.list = {} -- symbols in watchlist order
 M.info = {} -- sym -> { sym, label, name, info, kind }
@@ -114,7 +115,8 @@ end
 function M.init(force)
   local o = cfg.options
   local keys = require "ticker.keys"
-  local mode = o.provider == "sim" and "sim" or (keys.alpaca() and "stocks" or "demo")
+  local market = M.market or o.market
+  local mode = o.provider == "sim" and "sim" or (market == "stocks" and keys.alpaca() and "stocks" or "crypto")
   if M.mode == mode and not force then
     return false
   end
@@ -135,7 +137,7 @@ function M.init(force)
 
   M.list, M.info = {}, {}
   local meta = require "ticker.meta"
-  for _, entry in ipairs(mode == "demo" and o.crypto or o.stocks) do
+  for _, entry in ipairs(mode == "crypto" and o.crypto or o.stocks) do
     local sym = clean_sym(type(entry) == "table" and entry[1] or entry)
     if sym and not M.info[sym] then
       M.list[#M.list + 1] = sym
@@ -143,7 +145,7 @@ function M.init(force)
     end
   end
   if #M.list == 0 then
-    local sym = mode == "demo" and "BTC/USD" or "SPY"
+    local sym = mode == "crypto" and "BTC/USD" or "SPY"
     M.list, M.info = { sym }, { [sym] = meta.info(sym) }
   end
 
@@ -159,6 +161,30 @@ function M.reload()
   require("ticker.keys").reset()
   M.init(true)
   notify { reset = true }
+end
+
+-- Show "stocks" or "crypto". Stocks need your key: without one this says how to add it and returns false.
+function M.set_market(market)
+  if cfg.options.provider == "sim" then
+    vim.notify('ticker: showing simulated prices (provider = "sim")', vim.log.levels.INFO)
+    return false
+  end
+  if market == "stocks" and not require("ticker.keys").alpaca() then
+    vim.notify(
+      "ticker: live stocks need your own Alpaca key (free): press c or run :Ticker connect",
+      vim.log.levels.INFO
+    )
+    return false
+  end
+  M.market = market
+  if M.init() then
+    notify { reset = true }
+  end
+  return true
+end
+
+function M.toggle_market()
+  return M.set_market(M.mode == "stocks" and "crypto" or "stocks")
 end
 
 ---------------------------------------------------------------- market hours
@@ -488,6 +514,24 @@ function M.view(sym, pi, cw)
   return v or nil
 end
 
+-- Still waiting for `sym`'s first bars over period `pi`? (After an answer, even an empty one, it isn't.)
+function M.loading(sym, pi)
+  return not (M.bars[sym] and M.bars[sym][M.periods[pi].key])
+end
+
+-- What an empty chart says, and a spinner frame while it is still loading (asked from `view`'s "chart").
+function M.empty_chart(sym, pi, view, long)
+  local st = M.status.state
+  if st == "auth" then
+    return long and "Alpaca rejected the key" or "Key rejected"
+  elseif not M.loading(sym, pi) then
+    return "No trades in this period"
+  elseif st == "stale" then
+    return "Can't reach Alpaca"
+  end
+  return "Loading " .. sym, require("ticker.ui.spinner").frame(view, "chart")
+end
+
 function M.caption(pi)
   local per = M.periods[pi]
   if per.key == "1D" and M.provider.kind == "crypto" then
@@ -541,7 +585,7 @@ function M.stats(sym, pi, v)
       { "PREV CLOSE", p(q.prev_close) },
       { "VOLUME · " .. M.provider.feed:upper(), q.volume and fmt.big(q.volume) or "—" },
     }
-  elseif M.mode == "demo" then
+  elseif M.mode == "crypto" then
     local range = lo and hi and lo > 0 and ("%.2f%%"):format((hi - lo) / lo * 100) or "—"
     return {
       { "OPEN · " .. key, p(v and v.vals[1]) },

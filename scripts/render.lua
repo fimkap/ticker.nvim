@@ -1,7 +1,7 @@
 -- Render Ticker's views to an HTML page, headless. Kitty images are laid over their placeholder cells.
---   nvim --headless --clean -l scripts/render.lua out.html [sim|demo] [cols] [lines]
+--   nvim --headless --clean -l scripts/render.lua out.html [sim|crypto] [cols] [lines]
 -- TICKER_HINTS=1 renders with the key hints shown.
--- "demo" fetches live crypto prices from Alpaca (no key needed).
+-- "crypto" fetches live crypto prices from Alpaca (no key needed).
 local env = dofile(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h") .. "/tests/env.lua")
 package.path = env.root .. "/tests/?.lua;" .. package.path
 
@@ -12,10 +12,11 @@ vim.api.nvim_win_set_height(0, vim.o.lines - 2) -- headless windows don't follow
 
 local api = vim.api
 local png = require "png"
-require("ticker").setup { provider = mode == "sim" and "sim" or "auto", hints = vim.env.TICKER_HINTS == "1" }
-if mode == "demo" then
-  require("ticker.keys").alpaca = function() end -- a key must not turn the demo into stocks
-end
+require("ticker").setup {
+  provider = mode == "sim" and "sim" or "auto",
+  market = "crypto",
+  hints = vim.env.TICKER_HINTS == "1",
+}
 
 local kitty = require "ticker.kitty"
 local images = {}

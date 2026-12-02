@@ -1,6 +1,8 @@
 -- ticker.nvim: a market board and sidebar for Neovim, built with Volt.
 --   :Ticker            toggle the board
 --   :Ticker sidebar    toggle the sidebar
+--   :Ticker stocks     show stocks (with your key)
+--   :Ticker crypto     show crypto (no key needed)
 --   :Ticker connect    use your own Alpaca key for live stocks
 local M = {}
 
@@ -48,6 +50,13 @@ function M.refresh()
   require("ticker.store").refresh_now()
 end
 
+-- Show "stocks" or "crypto", opening the board when no view is open.
+function M.market(market)
+  if require("ticker.store").set_market(market) and not require("ticker.store").running() then
+    M.open()
+  end
+end
+
 -- Ask for an Alpaca key, check it against the API, then save it readable only by you.
 function M.connect()
   local keys = require "ticker.keys"
@@ -87,11 +96,13 @@ function M.connect()
     end
     local path = keys.save_alpaca(id, secret)
     vim.notify(("ticker: connected. Key saved to %s (readable only by you)."):format(path), vim.log.levels.INFO)
-    require("ticker.store").reload()
+    local store = require "ticker.store"
+    store.market = "stocks" -- a new key is for stocks
+    store.reload()
   end)
 end
 
--- Remove the saved key and go back to the crypto demo.
+-- Remove the saved key and go back to crypto.
 function M.disconnect()
   local keys = require "ticker.keys"
   local removed = keys.forget_alpaca()
@@ -102,7 +113,7 @@ function M.disconnect()
       vim.log.levels.WARN
     )
   elseif removed then
-    vim.notify("ticker: key removed. Showing the crypto demo.", vim.log.levels.INFO)
+    vim.notify("ticker: key removed. Showing crypto.", vim.log.levels.INFO)
   end
   require("ticker.store").reload()
 end
@@ -113,6 +124,12 @@ local commands = {
   connect = M.connect,
   disconnect = M.disconnect,
   refresh = M.refresh,
+  stocks = function()
+    M.market "stocks"
+  end,
+  crypto = function()
+    M.market "crypto"
+  end,
 }
 
 function M.command(args)

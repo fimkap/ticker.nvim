@@ -1,5 +1,5 @@
--- Alpaca market data (https://docs.alpaca.markets). Crypto needs no key, which powers the demo;
--- stocks use your own key. One snapshots call covers the whole watchlist, one bars call all its charts.
+-- Alpaca market data (https://docs.alpaca.markets). Crypto needs no key; stocks use your own.
+-- One snapshots call covers the whole watchlist, one bars call all its charts.
 local http = require "ticker.http"
 local time = require "ticker.time"
 
@@ -131,7 +131,7 @@ function M.new(kind, creds, opts)
     feed = feed,
     session = kind == "stocks", -- stocks follow market hours; crypto trades around the clock
     ny_time = kind == "stocks", -- label times in New York time
-    label = kind == "crypto" and "Alpaca crypto · demo" or ("Alpaca · " .. feed:upper()),
+    label = kind == "crypto" and "Alpaca crypto" or ("Alpaca · " .. feed:upper()),
   }, P)
 end
 

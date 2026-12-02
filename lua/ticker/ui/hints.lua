@@ -17,6 +17,9 @@ local NERD = {
   sidebar = 0xF10AB, -- md-dock_right
   board   = 0xF0A1D, -- md-view_dashboard_outline
   connect = 0xF030B, -- md-key_variant
+  market  = 0xF04E1, -- md-swap_horizontal
+  stocks  = 0xF012A, -- md-chart_line
+  crypto  = 0xF0813, -- md-bitcoin
   refresh = 0xF0450, -- md-refresh
   close   = 0xF0156, -- md-close
   back    = 0xF12B7, -- md-keyboard_esc
@@ -74,6 +77,15 @@ function M.button(act)
   local P = draw.palette()
   local fg = M.shown() and P.accent or vim.g.nvmark_hovered == act.hover.id and P.text or P.dim
   return { M.icon "help" or "? ", draw.hl(fg), act }
+end
+
+-- Does hint `h` apply now? `keyless` ones (connect) only without a key; neither they nor `live` ones (market)
+-- with simulated prices.
+function M.applies(h)
+  if (h.keyless or h.live) and require("ticker.store").mode == "sim" then
+    return false
+  end
+  return not (h.keyless and require("ticker.keys").alpaca())
 end
 
 -- The widest prefix of `list` (in display order) that fits `width`: hints with the lowest `keep` go first.

@@ -33,7 +33,7 @@ function M.save(name, t)
 end
 
 function M.clear()
-  for _, name in ipairs { "demo", "stocks" } do
+  for _, name in ipairs { "crypto", "stocks", "demo" } do -- "demo": the crypto cache's old name
     os.remove(path(name))
   end
 end

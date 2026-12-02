@@ -4,7 +4,7 @@ A market board and sidebar for Neovim, built with [Volt](https://github.com/nvzo
 
 - **Board:** a centred float with one symbol's chart, a period slider (1D to 5Y), key stats and a grid of cards.
 - **Sidebar:** a split beside your code with the watchlist as rows and the selected symbol's chart below. It never takes focus by itself, and mouse clicks hand focus back to your code.
-- **Live data with your own key:** stocks come from [Alpaca](https://alpaca.markets) with your free API key. Without a key, Ticker shows live crypto prices, which Alpaca serves without one.
+- **Live stocks and crypto:** stocks come from [Alpaca](https://alpaca.markets) with your own free API key; crypto needs no key. Switch between them with `m` or the tabs above the watchlist, where an accent bar marks the one shown.
 - **Pixel charts** in terminals that speak the Kitty graphics protocol (Kitty, Ghostty): an anti-aliased curve over a gradient, drawn in Lua, with a dotted crosshair and a dot that follows the line. Each card and sidebar row gets a small chart of the day, green above the previous close and red below, and the price is set in JetBrains Mono Light, two rows tall. Other terminals get charts and digits made of text blocks.
 - **Quiet by default:** key hints appear only when you ask for them, with Nerd Font icons.
 - **Theme-aware:** colours come from your base46 theme (NvChad) or your highlight groups, and follow theme changes.
@@ -42,23 +42,27 @@ Nothing runs until you open a view: no timers and no network.
 |---|---|
 | `:Ticker` | Toggle the board |
 | `:Ticker sidebar` | Toggle the sidebar |
+| `:Ticker stocks` | Show your stock watchlist (needs your key) |
+| `:Ticker crypto` | Show crypto (no key needed) |
 | `:Ticker connect` | Enter your Alpaca key for live stocks |
-| `:Ticker disconnect` | Remove the saved key and go back to the crypto demo |
+| `:Ticker disconnect` | Remove the saved key and go back to crypto |
 | `:Ticker refresh` | Fetch everything now |
 | `:checkhealth ticker` | Where the key was found, the feed's state, and which chart renderer is active |
 
-Keys in the board: `1`–`6` or `H` / `L` pick the period, `h` / `l` move the crosshair, `Tab` / `S-Tab` change symbol, `s` toggles the sidebar, `c` connects, `R` refreshes, `q` closes, and `?` shows or hides these hints.
+Keys in the board: `1`–`6` or `H` / `L` pick the period, `h` / `l` move the crosshair, `Tab` / `S-Tab` change symbol, `m` switches between stocks and crypto, `s` toggles the sidebar, `c` connects, `R` refreshes, `q` closes, and `?` shows or hides these hints.
 
-Keys in the sidebar (after `<C-w>l`): `j` / `k` change symbol, `1`–`6` pick the period, `h` / `l` move the crosshair, `Enter` opens the board, `q` closes, `Esc` goes back to your code, `?` shows the hints.
+Keys in the sidebar (after `<C-w>l`): `j` / `k` change symbol, `1`–`6` pick the period, `h` / `l` move the crosshair, `m` switches between stocks and crypto, `Enter` opens the board, `q` closes, `Esc` goes back to your code, `?` shows the hints.
 
-The key hints stay out of the way until you want them: press `?` or click the help button in the bottom-right corner. Each hint is also a button. The mouse works everywhere: hover the chart to inspect it, click cards, rows and periods.
+The key hints stay out of the way until you want them: press `?` or click the help button in the bottom-right corner. Each hint is also a button. The mouse works everywhere: hover the chart to inspect it, click cards, rows, periods and the Stocks / Crypto tabs.
 
 ## Data and your key
 
 Ticker never ships an API key. You use your own, as with AI plugins.
 
-- **No key:** live crypto from Alpaca's public crypto data, around the clock.
-- **With a key:** your stock watchlist, live from Alpaca's free IEX feed. A free account at [app.alpaca.markets](https://app.alpaca.markets) works; paper-trading keys are enough.
+- **Crypto, no key needed:** live prices from Alpaca's public crypto data, around the clock.
+- **Stocks, with your key:** your stock watchlist, live from Alpaca's free IEX feed. A free account at [app.alpaca.markets](https://app.alpaca.markets) works; paper-trading keys are enough.
+
+With a key, the views open on stocks and you can switch to crypto and back any time (`m`, the tabs, or `:Ticker stocks` / `:Ticker crypto`). Set `market = "crypto"` to open on crypto instead. Without a key, they show crypto, and the Stocks tab tells you how to add one.
 - **Simulated:** `provider = "sim"` for offline work and screenshots.
 
 Ticker looks for a key in this order:
@@ -83,7 +87,8 @@ These are the defaults:
 
 ```lua
 require("ticker").setup {
-  provider = "auto", -- "auto": stocks with your key, else live crypto; "sim": simulated prices
+  provider = "auto", -- "auto": live prices from Alpaca; "sim": simulated prices
+  market = "stocks",  -- what the views open on: "stocks" (with your key) or "crypto"
   stocks = { "SPY", "QQQ", "NVDA", "AAPL", "MSFT", "GOOGL", "AMZN", "META", "TSLA", "TSM", "AMD", "AVGO" },
   crypto = { "BTC/USD", "ETH/USD", "SOL/USD", "XRP/USD", "DOGE/USD", "LTC/USD",
              "AVAX/USD", "LINK/USD", "DOT/USD", "UNI/USD", "AAVE/USD", "BCH/USD" },
@@ -91,7 +96,7 @@ require("ticker").setup {
   price = { stocks = "trade", crypto = "mid" }, -- "mid": bid/ask midpoint, "trade": last trade; or one string for both
   refresh = { live = 15, crypto = 5, closed = 1800 }, -- seconds: stocks in session, crypto, stocks after hours
   renderer = "auto",                        -- "auto" | "blocks" | "kitty"
-  icons = true,                             -- Nerd Font icons on the help button and hints; false for plain text
+  icons = true,                             -- Nerd Font icons on the tabs, help button and hints; false for plain text
   hints = false,                            -- show the key hints when a view opens (? toggles them either way)
   colors = {},                              -- your own colours in place of the theme's (below)
   board = { max_width = 100 },
@@ -121,7 +126,7 @@ colors = { up = "#26a69a", down = "#ef5350", accent = "#42a5f5" },
 ```sh
 ./tests/run.sh                                                           # unit, view and mouse tests, headless
 nvim --headless --clean -l scripts/render.lua out.html sim               # render the views to HTML
-nvim --headless --clean -l scripts/render.lua out.html demo              # the same with live crypto prices
+nvim --headless --clean -l scripts/render.lua out.html crypto            # the same with live crypto prices
 python3 scripts/glyphs.py JetBrainsMono-Light.ttf > lua/ticker/glyphs.lua  # the price's digit shapes
 ```
 

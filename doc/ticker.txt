@@ -16,12 +16,17 @@ COMMANDS                                                     *ticker-commands*
                        chart, periods, stats and a grid of cards.
 :Ticker sidebar        Toggle the sidebar: a split beside your code. It does
                        not take focus; clicks hand focus back to your code.
+:Ticker stocks         Show your stock watchlist (needs your key). Opens the
+                       board when no view is open.
+:Ticker crypto         Show crypto (no key needed). Opens the board when no
+                       view is open.
 :Ticker connect        Enter your Alpaca key. It is checked against Alpaca,
                        then saved readable only by you.
-:Ticker disconnect     Remove the saved key and show the crypto demo.
+:Ticker disconnect     Remove the saved key and show crypto.
 :Ticker refresh        Fetch everything now.
 
-Lua: `require("ticker").toggle()`, `.sidebar()`, `.connect()`, `.refresh()`.
+Lua: `require("ticker").toggle()`, `.sidebar()`, `.market("crypto")`,
+`.connect()`, `.refresh()`.
 
 ==============================================================================
 KEYS                                                             *ticker-keys*
@@ -30,6 +35,7 @@ Board ~
   1-6, H, L        choose the period
   h, l, 0, $       move the crosshair; <Esc> clears it
   <Tab>, <S-Tab>   next or previous symbol (also ] and [)
+  m                switch between stocks and crypto
   s                toggle the sidebar
   c                connect your key
   R                refresh
@@ -40,21 +46,25 @@ Sidebar (after <C-w>l) ~
   j, k             next or previous symbol
   1-6, H, L        choose the period
   h, l             move the crosshair
+  m                switch between stocks and crypto
   <CR>             open the board
   q                close the sidebar
   <Esc>            back to your code
   ?                show or hide the key hints
 
-Mouse: hover the chart to inspect it; click cards, rows and periods. The key
+Mouse: hover the chart to inspect it; click cards, rows, periods and the
+Stocks / Crypto tabs above the watchlist. The key
 hints are hidden until you press ? or click the help button in the corner;
 each hint is then a button too.
 
 ==============================================================================
 DATA AND KEYS                                                    *ticker-data*
 
-Ticker never ships an API key. With no key it shows live crypto prices from
-Alpaca's public crypto data. With your own free Alpaca key it shows your stock
-watchlist from the IEX feed.
+Ticker never ships an API key. Crypto needs none: live prices come from
+Alpaca's public crypto data. Stocks need your own free Alpaca key and come
+from the IEX feed. With a key the views open on stocks (or on crypto with
+`market = "crypto"`), and m, the tabs or :Ticker stocks / :Ticker crypto
+switch between the two. Without one they show crypto.
 
 Keys are looked up in this order:
   1. $TICKER_ALPACA_KEY_ID and $TICKER_ALPACA_SECRET
@@ -81,6 +91,7 @@ CONFIGURATION                                                  *ticker-config*
 >lua
   require("ticker").setup {
     provider = "auto",   -- "auto" | "sim"
+    market = "stocks",   -- what the views open on: "stocks" | "crypto"
     stocks = { "SPY", "QQQ", "NVDA", "AAPL", "MSFT", "GOOGL",
                "AMZN", "META", "TSLA", "TSM", "AMD", "AVGO" },
     crypto = { "BTC/USD", "ETH/USD", "SOL/USD", "XRP/USD", "DOGE/USD",

@@ -716,6 +716,105 @@ eq(
 )
 ticker.setup { provider = "sim", renderer = "blocks" }
 
+---------------------------------------------------------------- markets: stocks and crypto
+
+do
+  local keys = require "ticker.keys"
+  local real_alpaca, key = keys.alpaca, nil
+  keys.alpaca = function()
+    return key
+  end
+  local notes = {}
+  vim.notify = function(msg)
+    notes[#notes + 1] = msg
+  end
+
+  ticker.setup { renderer = "blocks" }
+  store.market, key = nil, { id = "test", secret = "test" }
+  store.init(true)
+  eq("a key starts on stocks", store.mode .. " " .. store.list[1], "stocks SPY")
+  check("m switches to crypto", store.toggle_market() and store.mode .. " " .. store.list[1] == "crypto BTC/USD")
+  check("and back to stocks", store.toggle_market() and store.mode == "stocks")
+
+  local tab_act = function(m)
+    return { hover = { id = "test_" .. m } }
+  end
+  local ui_mod = require "ticker.ui"
+  local tabs, at, w = ui_mod.market_tabs(tab_act, "Watchlist")
+  local text = ""
+  for _, c in ipairs(tabs) do
+    text = text .. c[1]
+  end
+  eq("the tabs, with icons", text, "\u{F012A} Stocks   \u{F0813} Crypto")
+  eq("the bar sits under the shown one, icon included", at .. "," .. w, "0,8")
+  check(
+    "the market shown is bold",
+    api.nvim_get_hl(0, { name = tabs[2][2] }).bold and not api.nvim_get_hl(0, { name = tabs[5][2] }).bold
+  )
+  local rule = ui_mod.tab_rule(at, w, 30)
+  eq(
+    "the rule: the accent bar, then the rest",
+    rule[1][1] .. "|" .. rule[2][1],
+    ("━"):rep(8) .. "|" .. ("─"):rep(22)
+  )
+  require("ticker.config").options.icons = false
+  tabs, at, w = ui_mod.market_tabs(tab_act, "Watchlist")
+  eq("without icons: the words alone", tabs[1][1] .. tabs[2][1] .. tabs[3][1] .. " " .. w, "Stocks   Crypto 6")
+  require("ticker.config").options.icons = true
+
+  -- the spinner: a frame while the first bars are on their way, and the timer stops once nothing asks
+  local spinner = require "ticker.ui.spinner"
+  store.status = { state = "loading" }
+  local status = require("ticker.ui.draw").status(store, false, { "ticker.test", "x" })
+  check(
+    "loading shows a braille frame",
+    ("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"):find(vim.trim(status[1][1]), 1, true) ~= nil,
+    status[1][1]
+  )
+  eq("and the word", status[2][1], "Loading")
+  local msg, frame = store.empty_chart("SPY", 1, "ticker.test")
+  check("an empty chart spins while its bars load", msg == "Loading SPY" and frame ~= nil, msg)
+  store.bars.SPY = { ["1D"] = { t = {}, c = {}, fetched = os.time() } }
+  msg, frame = store.empty_chart("SPY", 1, "ticker.test")
+  check("an empty answer says so, without spinning", msg == "No trades in this period" and frame == nil, msg)
+  store.status = { state = "stale" }
+  msg, frame = store.empty_chart("QQQ", 1, "ticker.test")
+  check("no spinning while Alpaca can't be reached", frame == nil and msg:find "reach" ~= nil, msg)
+  check("the spinner runs while asked", spinner.running())
+  spinner.tick()
+  spinner.tick()
+  check("and stops by itself", not spinner.running())
+  local hints = require "ticker.ui.hints"
+  check(
+    "with a key: the market hint, not connect",
+    hints.applies { live = true } and not hints.applies { keyless = true }
+  )
+
+  key, store.market = nil, nil
+  store.init(true)
+  eq("no key starts on crypto", store.mode, "crypto")
+  check("stocks need a key", not store.set_market "stocks" and store.mode == "crypto")
+  check("which it explains", (notes[#notes] or ""):find(":Ticker connect", 1, true) ~= nil, notes[#notes])
+  check("without a key: the connect hint", hints.applies { keyless = true })
+
+  key = { id = "test", secret = "test" }
+  ticker.setup { renderer = "blocks", market = "crypto" }
+  store.init(true)
+  eq("market = crypto starts on crypto with a key", store.mode, "crypto")
+  ticker.setup { renderer = "blocks", market = "forex" }
+  eq("a bad market falls back to stocks", require("ticker.config").options.market, "stocks")
+
+  ticker.setup { provider = "sim", renderer = "blocks" }
+  store.init(true)
+  check("simulated prices don't switch", not store.set_market "crypto" and store.mode == "sim")
+  eq("simulated prices have one title", require("ticker.ui").market_tabs(tab_act, "Watchlist")[1][1], "Watchlist")
+  check("nor do they show the market or connect hints", not hints.applies { live = true } and not hints.applies {
+    keyless = true,
+  })
+
+  keys.alpaca, vim.notify, store.market = real_alpaca, real_notify, nil
+end
+
 ---------------------------------------------------------------- report
 
 print(("%d passed, %d failed"):format(passed, #failed))

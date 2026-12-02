@@ -3,13 +3,17 @@ local M = {}
 
 -- stylua: ignore
 M.defaults = {
-  -- "auto": live stocks from Alpaca when your keys are found, otherwise a live crypto demo that needs no key
+  -- "auto": live prices from Alpaca: stocks with your key, crypto with or without one
   -- "sim":  simulated prices, for offline work and screenshots
   provider = "auto",
 
+  -- what the views show first: "stocks" (with your key; crypto until you add one) or "crypto".
+  -- Switch any time with m, the tabs above the watchlist, or :Ticker stocks / :Ticker crypto.
+  market = "stocks",
+
   -- symbols for stocks mode; an entry can be a string or { "SPY", name = "S&P 500", info = "…" }
   stocks = { "SPY", "QQQ", "NVDA", "AAPL", "MSFT", "GOOGL", "AMZN", "META", "TSLA", "TSM", "AMD", "AVGO" },
-  -- pairs for the keyless demo
+  -- pairs for crypto (no key needed)
   crypto = {
     "BTC/USD", "ETH/USD", "SOL/USD", "XRP/USD", "DOGE/USD", "LTC/USD",
     "AVAX/USD", "LINK/USD", "DOT/USD", "UNI/USD", "AAVE/USD", "BCH/USD",
@@ -35,7 +39,7 @@ M.defaults = {
   -- "blocks": always text blocks; "kitty": force pixels (if your terminal is not detected)
   renderer = "auto",
 
-  -- Nerd Font icons on the help button and in the key hints; false shows plain text instead
+  -- Nerd Font icons on the market tabs, the help button and the key hints; false shows plain text instead
   icons = true,
   -- show the key hints when a view opens; either way ? or the help button toggles them
   hints = false,
@@ -76,6 +80,14 @@ function M.setup(opts)
       end
       o.price[k] = default
     end
+  end
+
+  if o.market ~= "stocks" and o.market ~= "crypto" then
+    vim.notify(
+      ('ticker.nvim: market must be "stocks" or "crypto", not %s; using "stocks"'):format(vim.inspect(o.market)),
+      vim.log.levels.WARN
+    )
+    o.market = "stocks"
   end
 
   local colors = {}
