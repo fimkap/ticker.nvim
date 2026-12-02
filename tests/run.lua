@@ -746,6 +746,7 @@ do
     text = text .. c[1]
   end
   eq("the tabs, with icons", text, "\u{F012A} Stocks   \u{F0813} Crypto")
+  check("no lock with a key", not text:find("\u{F0341}", 1, true))
   eq("the bar sits under the shown one, icon included", at .. "," .. w, "0,8")
   check(
     "the market shown is bold",
@@ -793,8 +794,23 @@ do
   key, store.market = nil, nil
   store.init(true)
   eq("no key starts on crypto", store.mode, "crypto")
+  local real_connect, connecting = ticker.connect, false
+  ticker.connect = function()
+    connecting = true
+  end
   check("stocks need a key", not store.set_market "stocks" and store.mode == "crypto")
-  check("which it explains", (notes[#notes] or ""):find(":Ticker connect", 1, true) ~= nil, notes[#notes])
+  vim.wait(200, function()
+    return connecting
+  end, 10)
+  check("so picking stocks asks for one", connecting)
+  ticker.connect = real_connect
+  local keyless_tabs = require("ticker.ui").market_tabs(tab_act, "Watchlist")
+  check(
+    "a lock on Stocks",
+    keyless_tabs[3] and keyless_tabs[3][1] == " \u{F0341} ",
+    keyless_tabs[3] and keyless_tabs[3][1]
+  )
+  check("and only there", #keyless_tabs == 6, #keyless_tabs)
   check("without a key: the connect hint", hints.applies { keyless = true })
 
   key = { id = "test", secret = "test" }

@@ -20,6 +20,7 @@ local NERD = {
   market  = 0xF04E1, -- md-swap_horizontal
   stocks  = 0xF012A, -- md-chart_line
   crypto  = 0xF0813, -- md-bitcoin
+  lock    = 0xF0341, -- md-lock_outline
   refresh = 0xF0450, -- md-refresh
   close   = 0xF0156, -- md-close
   back    = 0xF12B7, -- md-keyboard_esc

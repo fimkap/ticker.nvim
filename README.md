@@ -42,7 +42,7 @@ Nothing runs until you open a view: no timers and no network.
 |---|---|
 | `:Ticker` | Toggle the board |
 | `:Ticker sidebar` | Toggle the sidebar |
-| `:Ticker stocks` | Show your stock watchlist (needs your key) |
+| `:Ticker stocks` | Show your stock watchlist (asks for your key if there's none) |
 | `:Ticker crypto` | Show crypto (no key needed) |
 | `:Ticker connect` | Enter your Alpaca key for live stocks |
 | `:Ticker disconnect` | Remove the saved key and go back to crypto |
@@ -62,7 +62,7 @@ Ticker never ships an API key. You use your own, as with AI plugins.
 - **Crypto, no key needed:** live prices from Alpaca's public crypto data, around the clock.
 - **Stocks, with your key:** your stock watchlist, live from Alpaca's free IEX feed. A free account at [app.alpaca.markets](https://app.alpaca.markets) works; paper-trading keys are enough.
 
-With a key, the views open on stocks and you can switch to crypto and back any time (`m`, the tabs, or `:Ticker stocks` / `:Ticker crypto`). Set `market = "crypto"` to open on crypto instead. Without a key, they show crypto, and the Stocks tab tells you how to add one.
+With a key, the views open on stocks and you can switch to crypto and back any time (`m`, the tabs, or `:Ticker stocks` / `:Ticker crypto`). Set `market = "crypto"` to open on crypto instead. Without a key, they show crypto and the Stocks tab carries a lock: clicking it (or `m`, or `:Ticker stocks`) asks for your key, then shows your stocks.
 - **Simulated:** `provider = "sim"` for offline work and screenshots.
 
 Ticker looks for a key in this order:

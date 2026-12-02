@@ -163,17 +163,17 @@ function M.reload()
   notify { reset = true }
 end
 
--- Show "stocks" or "crypto". Stocks need your key: without one this says how to add it and returns false.
+-- Show "stocks" or "crypto". Stocks need your key: without one this asks for it (:Ticker connect, which shows
+-- stocks once the key works) and returns false.
 function M.set_market(market)
   if cfg.options.provider == "sim" then
     vim.notify('ticker: showing simulated prices (provider = "sim")', vim.log.levels.INFO)
     return false
   end
   if market == "stocks" and not require("ticker.keys").alpaca() then
-    vim.notify(
-      "ticker: live stocks need your own Alpaca key (free): press c or run :Ticker connect",
-      vim.log.levels.INFO
-    )
+    vim.schedule(function() -- after the click or key that asked, so the prompt has the command line to itself
+      require("ticker").connect()
+    end)
     return false
   end
   M.market = market

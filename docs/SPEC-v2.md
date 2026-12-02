@@ -8,7 +8,7 @@ Status (2026-12-01): stage 1 is built in this repository: the board and the side
 Built as specified, with these differences:
 
 - **Loading** shows a braille spinner in the header and in an empty chart. It runs only while something is loading: each frame redraws just the sections that drew a spinner, and the timer stops when none did. A period that arrived empty says so instead of spinning, and so does a chart whose data can't be reached.
-- **Market tabs** carry a Nerd Font icon each (a line chart, a bitcoin) and sit over a rule with an accent bar under the one shown, like the period slider's marker.
+- **Market tabs** carry a Nerd Font icon each (a line chart, a bitcoin) and sit over a rule with an accent bar under the one shown, like the period slider's marker. Without a key, Stocks carries a lock, and picking it starts `:Ticker connect`.
 - **Stocks and crypto** are two markets you switch between (`m`, tabs above the watchlist, `:Ticker stocks` / `:Ticker crypto`), not a demo that a key replaces. Crypto stays keyless even with a key; `market` picks the one the views open on, and a switch lasts until Neovim exits.
 - **Market hours** use the 9:30–16:00 New York rule plus what the data says (no daily bar today means a holiday; half an hour without trades means an early close). The clock endpoint isn't called.
 - **Crosshair in pixel mode** is a strip a few columns wide, cut from the chart's pixels and drawn again with a dotted line through the full height and a dot ringed in the background colour. The strip is its own image over those columns, so moving the crosshair sends about 3 KB, not the whole chart.
