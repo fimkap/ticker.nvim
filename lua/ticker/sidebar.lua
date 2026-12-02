@@ -6,6 +6,7 @@ local S = require "ticker.state"
 local store = require "ticker.store"
 local draw = require "ticker.ui.draw"
 local chart = require "ticker.ui.chart"
+local price = require "ticker.ui.price"
 local ui = require "ticker.ui"
 local fmt = require "ticker.format"
 local cfg = require "ticker.config"
@@ -26,7 +27,7 @@ function M.redraw(what)
   end
   what = what or {}
   if what.flash then
-    volt.redraw(SB.buf, "list")
+    volt.redraw(SB.buf, { "list", "detail" })
   else
     volt.redraw(SB.buf, "all")
   end
@@ -169,23 +170,19 @@ function M.detail()
     name_line,
   }
 
-  -- the price in block digits when they fit, else in bold text
-  local digits = draw.big(val and fmt.plain(val) or "--.--")
-  local price_hl = hl(col and P.accent or (val and P.text or P.faint))
-  if strw(digits[1]) <= SB.cw then
-    for i = 1, 3 do
-      lines[4 + i] = { pad(), { digits[i], price_hl } }
-    end
-  else
-    lines[5] = { pad(), { val and fmt.price(val) or "—", hl(col and P.accent or P.text, nil, true) } }
-    lines[6], lines[7] = {}, {}
+  -- the price: an image or block digits where they fit, else bold text; it flashes when it ticks
+  local flash = not col and store.flash[S.sym]
+  local color = col and P.accent or flash == "up" and P.up or flash == "down" and P.down or (val and P.text or P.faint)
+  for _, line in ipairs(price.lines { owner = "side", val = val, color = color, width = SB.cw, rows = SB.price_rows }) do
+    table.insert(line, 1, pad())
+    lines[#lines + 1] = line
   end
 
   local change = { pad() }
   if v and val then
     vim.list_extend(change, ui.change_line(v, col, SB.cw))
   end
-  lines[8] = change
+  lines[#lines + 1] = change
   return lines
 end
 
@@ -360,7 +357,9 @@ end
 local function measure()
   SB.W = api.nvim_win_get_width(SB.win)
   SB.cw = SB.W - 2
-  local fixed = 2 + #store.list + 8 + 2 + 1 + foot_height() -- head, rows, detail, axis + gap, periods, foot
+  SB.price_rows = price.rows()
+  -- head, rows, detail (rule, name, price, change), axis + gap, periods, foot
+  local fixed = 2 + #store.list + 5 + SB.price_rows + 2 + 1 + foot_height()
   local H = math.min(14, api.nvim_win_get_height(SB.win) - fixed)
   SB.H = H >= 3 and H or 0
 end

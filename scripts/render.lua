@@ -148,26 +148,22 @@ local function shoot(label)
   end
 end
 
--- the board, with text blocks, then pixels, then with the crosshair
-require("ticker").open()
-wait_data()
-require("ticker.board").redraw()
-shoot "text blocks"
-S.board.cursor = math.floor(S.board.cw * 0.6)
-require("ticker.board").redraw()
-shoot "text blocks, crosshair"
-S.board.cursor = nil
-kitty.enabled = function()
-  return true
+-- the board, with text blocks, then pixels (opened again: the price's height is fixed when a view opens)
+for _, renderer in ipairs { "text blocks", "Kitty graphics" } do
+  kitty.enabled = function()
+    return renderer == "Kitty graphics"
+  end
+  require("ticker").open()
+  wait_data()
+  require("ticker.board").redraw()
+  shoot(renderer)
+  S.board.cursor = math.floor(S.board.cw * 0.6)
+  require("ticker.board").redraw()
+  shoot(renderer .. ", crosshair")
+  S.board.cursor = nil
+  require("ticker").close()
+  vim.wait(100)
 end
-require("ticker.board").redraw()
-shoot "Kitty graphics"
-S.board.cursor = math.floor(S.board.cw * 0.6)
-require("ticker.board").redraw()
-shoot "Kitty graphics, crosshair"
-S.board.cursor = nil
-require("ticker").close()
-vim.wait(100)
 
 -- the sidebar beside an editor window
 for _, label in ipairs { "text blocks", "text blocks, crosshair", "Kitty graphics", "Kitty graphics, crosshair" } do

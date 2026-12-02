@@ -265,4 +265,188 @@ function M.crosshair(o)
   return ffi.string(buf, SW * H * 4)
 end
 
+---------------------------------------------------------------- text
+
+-- Filling outlines by signed-area accumulation (the method of font-rs): every edge adds the area it covers to the
+-- pixels it crosses, and a running sum along each row turns that into coverage. Anti-aliasing is exact, and holes
+-- (the inside of a 0 or an 8) come out by themselves because their edges run the other way.
+local function edge(acc, W, h, x0, y0, x1, y1)
+  if y0 == y1 then
+    return
+  end
+  local dir = 1
+  if y0 > y1 then
+    dir, x0, y0, x1, y1 = -1, x1, y1, x0, y0
+  end
+  local dxdy = (x1 - x0) / (y1 - y0)
+  local x = x0
+  if y0 < 0 then
+    x = x - y0 * dxdy
+  end
+  for y = math.max(0, math.floor(y0)), math.min(h, math.ceil(y1)) - 1 do
+    local row = y * W
+    local dy = math.min(y + 1, y1) - math.max(y, y0)
+    local xnext = x + dxdy * dy
+    local d = dy * dir
+    local xa, xb = x, xnext
+    if xa > xb then
+      xa, xb = xb, xa
+    end
+    local fl, ce = math.floor(xa), math.ceil(xb)
+    if ce <= fl + 1 then
+      local xmf = 0.5 * (x + xnext) - fl
+      acc[row + fl] = acc[row + fl] + d - d * xmf
+      acc[row + fl + 1] = acc[row + fl + 1] + d * xmf
+    else
+      local s = 1 / (xb - xa)
+      local x0f = xa - fl
+      local a0 = 0.5 * s * (1 - x0f) * (1 - x0f)
+      local x1f = xb - ce + 1
+      local am = 0.5 * s * x1f * x1f
+      acc[row + fl] = acc[row + fl] + d * a0
+      if ce == fl + 2 then
+        acc[row + fl + 1] = acc[row + fl + 1] + d * (1 - a0 - am)
+      else
+        local a1 = s * (1.5 - x0f)
+        acc[row + fl + 1] = acc[row + fl + 1] + d * (a1 - a0)
+        for xi = fl + 2, ce - 2 do
+          acc[row + xi] = acc[row + xi] + d * s
+        end
+        local a2 = a1 + (ce - fl - 3) * s
+        acc[row + ce - 1] = acc[row + ce - 1] + d * (1 - a2 - am)
+      end
+      acc[row + ce] = acc[row + ce] + d * am
+    end
+    x = xnext
+  end
+end
+
+-- a quadratic curve as enough straight edges that the error stays well under a pixel
+local function curve(acc, W, h, x0, y0, cx, cy, x1, y1)
+  local dx, dy = x0 - 2 * cx + x1, y0 - 2 * cy + y1
+  local dd = dx * dx + dy * dy
+  if dd < 0.333 then
+    return edge(acc, W, h, x0, y0, x1, y1)
+  end
+  local n = 1 + math.floor(math.sqrt(math.sqrt(3 * dd)))
+  local px, py = x0, y0
+  for i = 1, n - 1 do
+    local t = i / n
+    local ax, ay = x0 + (cx - x0) * t, y0 + (cy - y0) * t
+    local bx, by = cx + (x1 - cx) * t, cy + (y1 - cy) * t
+    local qx, qy = ax + (bx - ax) * t, ay + (by - ay) * t
+    edge(acc, W, h, px, py, qx, qy)
+    px, py = qx, qy
+  end
+  edge(acc, W, h, px, py, x1, y1)
+end
+
+local parsed = {} -- glyph path string -> list of commands
+local function commands(path)
+  local cmds = parsed[path]
+  if not cmds then
+    cmds = {}
+    local cur
+    for tok in path:gmatch "%S+" do
+      if tok:match "^%a$" then
+        cur = { tok }
+        cmds[#cmds + 1] = cur
+      else
+        cur[#cur + 1] = tonumber(tok)
+      end
+    end
+    parsed[path] = cmds
+  end
+  return cmds
+end
+
+local masks = {}
+
+-- The coverage of glyph `ch` at `em` pixels per em: { cov (floats, w×h), w, h, left, top }, where (left, top) is
+-- the mask's corner relative to the glyph's origin on the baseline (y down). Cached per glyph and size.
+function M.glyph(ch, em)
+  local key = ch .. "|" .. em
+  if masks[key] then
+    return masks[key]
+  end
+  local font = require "ticker.glyphs"
+  local g = font.glyphs[ch]
+  if not g then
+    return nil
+  end
+  local s = em / font.upm
+  local left, top = math.floor(g.box[1] * s) - 1, math.floor(-g.box[4] * s) - 1
+  local w, h = math.ceil(g.box[3] * s) + 2 - left, math.ceil(-g.box[2] * s) + 2 - top
+  local W = w + 2
+  local acc = ffi.new("float[?]", W * h)
+  local function X(v)
+    return v * s - left
+  end
+  local function Y(v)
+    return -v * s - top
+  end
+  local sx, sy, px, py
+  for _, c in ipairs(commands(g.path)) do
+    local op = c[1]
+    if op == "M" then
+      sx, sy = X(c[2]), Y(c[3])
+      px, py = sx, sy
+    elseif op == "L" then
+      local x, y = X(c[2]), Y(c[3])
+      edge(acc, W, h, px, py, x, y)
+      px, py = x, y
+    elseif op == "Q" then
+      local x, y = X(c[4]), Y(c[5])
+      curve(acc, W, h, px, py, X(c[2]), Y(c[3]), x, y)
+      px, py = x, y
+    elseif op == "Z" and (px ~= sx or py ~= sy) then
+      edge(acc, W, h, px, py, sx, sy)
+      px, py = sx, sy
+    end
+  end
+
+  local cov = ffi.new("float[?]", w * h)
+  for y = 0, h - 1 do
+    local sum = 0
+    for x = 0, w - 1 do
+      sum = sum + acc[y * W + x]
+      local a = math.abs(sum)
+      cov[y * w + x] = a < 1 and a or 1
+    end
+  end
+  local mask = { cov = cov, w = w, h = h, left = left, top = top }
+  masks[key] = mask
+  return mask
+end
+
+---@class ticker.TextGlyph
+---@field ch string the character
+---@field x number the pen position (the glyph's origin), in pixels
+---@field y number the baseline, in pixels from the top
+---@field em number pixels per em
+---@field color string "#rrggbb"
+
+-- Glyphs drawn on a transparent w×h image; returns RGBA (straight alpha, rows top to bottom).
+---@param o { w: integer, h: integer, glyphs: ticker.TextGlyph[] }
+function M.text(o)
+  local W, H = o.w, o.h
+  local buf = ffi.new("uint8_t[?]", W * H * 4)
+  for _, g in ipairs(o.glyphs) do
+    local m = M.glyph(g.ch, g.em)
+    if m then
+      local c = rgb3(g.color)
+      local ox, oy = math.floor(g.x + 0.5) + m.left, math.floor(g.y + 0.5) + m.top
+      for y = math.max(0, -oy), math.min(m.h, H - oy) - 1 do
+        for x = math.max(0, -ox), math.min(m.w, W - ox) - 1 do
+          local a = m.cov[y * m.w + x]
+          if a > 0.002 then
+            over(buf, ((oy + y) * W + ox + x) * 4, c, a)
+          end
+        end
+      end
+    end
+  end
+  return ffi.string(buf, W * H * 4)
+end
+
 return M

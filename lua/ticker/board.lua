@@ -5,6 +5,7 @@ local S = require "ticker.state"
 local store = require "ticker.store"
 local draw = require "ticker.ui.draw"
 local chart = require "ticker.ui.chart"
+local price = require "ticker.ui.price"
 local ui = require "ticker.ui"
 local fmt = require "ticker.format"
 local cfg = require "ticker.config"
@@ -24,7 +25,7 @@ function M.redraw(what)
   end
   what = what or {}
   if what.flash then
-    volt.redraw(B.buf, "grid")
+    volt.redraw(B.buf, { "quote", "grid" })
   else
     volt.redraw(B.buf, "all")
   end
@@ -57,22 +58,21 @@ end
 ---------------------------------------------------------------- price
 
 -- The price, then how much it moved: at the crosshair, the price and move up to that point.
+-- The price flashes green or red for a moment when it ticks.
 function M.quote()
   local P = draw.palette()
   local v = view()
   local q = store.quotes[S.sym]
   local col = v and cross(v)
   local val = v and (col and v.vals[col] or v.vals[v.n]) or (q and q.price)
-  local digits = draw.big(val and fmt.plain(val) or "--.--")
-  local g = hl(col and P.accent or (val and P.text or P.faint))
+  local flash = not col and store.flash[S.sym]
+  local color = col and P.accent or flash == "up" and P.up or flash == "down" and P.down or (val and P.text or P.faint)
 
-  return {
-    { { digits[1], g } },
-    { { digits[2], g } },
-    { { digits[3], g }, { "  USD", hl(P.dim) } },
-    v and ui.change_line(v, col, B.w) or {},
-    {},
-  }
+  local lines =
+    price.lines { owner = "board", val = val, color = color, width = B.w, rows = B.price_rows, unit = "USD" }
+  lines[#lines + 1] = v and ui.change_line(v, col, B.w) or {}
+  lines[#lines + 1] = {}
+  return lines
 end
 
 ---------------------------------------------------------------- chart
@@ -440,10 +440,11 @@ local function measure()
   B.cw = B.w - 12 -- room for the price labels on the right
 
   local card_rows = math.ceil(#store.list / 4)
+  B.price_rows = price.rows()
   local function fixed(compact)
     local card_h = compact and 3 or 5
-    -- header 2, quote 5, chart axis + gap 2, slider 3, stats 3, title 2, footer 2, cards
-    return 19 + card_rows * card_h + (card_rows - 1)
+    -- header 2, quote (price, change, blank), chart axis + gap 2, slider 3, stats 3, title 2, footer 2, cards
+    return 14 + B.price_rows + 2 + card_rows * card_h + (card_rows - 1)
   end
 
   -- the chart comes first: cards lose their top and bottom margins before the chart drops below 12 rows

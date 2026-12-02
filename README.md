@@ -5,7 +5,7 @@ A market board and sidebar for Neovim, built with [Volt](https://github.com/nvzo
 - **Board:** a centred float with one symbol's chart, a period slider (1D to 5Y), key stats and a grid of cards.
 - **Sidebar:** a split beside your code with the watchlist as rows and the selected symbol's chart below. It never takes focus by itself, and mouse clicks hand focus back to your code.
 - **Live data with your own key:** stocks come from [Alpaca](https://alpaca.markets) with your free API key. Without a key, Ticker shows live crypto prices, which Alpaca serves without one.
-- **Pixel charts** in terminals that speak the Kitty graphics protocol (Kitty, Ghostty): an anti-aliased curve over a gradient, drawn in Lua, with a dotted crosshair and a dot that follows the line. Each card and sidebar row gets a small chart of the day, green above the previous close and red below. Other terminals get charts made of text blocks.
+- **Pixel charts** in terminals that speak the Kitty graphics protocol (Kitty, Ghostty): an anti-aliased curve over a gradient, drawn in Lua, with a dotted crosshair and a dot that follows the line. Each card and sidebar row gets a small chart of the day, green above the previous close and red below, and the price is set in JetBrains Mono Light, two rows tall. Other terminals get charts and digits made of text blocks.
 - **Quiet by default:** key hints appear only when you ask for them, with Nerd Font icons.
 - **Theme-aware:** colours come from your base46 theme (NvChad) or your highlight groups, and follow theme changes.
 
@@ -113,6 +113,7 @@ A watchlist entry can carry a display name: `{ "SPY", name = "S&P 500" }`.
 ./tests/run.sh                                                           # unit, view and mouse tests, headless
 nvim --headless --clean -l scripts/render.lua out.html sim               # render the views to HTML
 nvim --headless --clean -l scripts/render.lua out.html demo              # the same with live crypto prices
+python3 scripts/glyphs.py JetBrainsMono-Light.ttf > lua/ticker/glyphs.lua  # the price's digit shapes
 ```
 
 The renders lay each Kitty image over its placeholder cells, so pixel charts can be checked without Kitty. Design notes are in [docs/SPEC-v1.md](docs/SPEC-v1.md) and [docs/SPEC-v2.md](docs/SPEC-v2.md).
@@ -120,3 +121,5 @@ The renders lay each Kitty image over its placeholder cells, so pixel charts can
 ## License
 
 GPL-3.0, the same as Volt.
+
+The price's digit shapes come from [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) (`lua/ticker/glyphs.lua`), under the SIL Open Font License 1.1: see [licenses/JetBrainsMono-OFL.txt](licenses/JetBrainsMono-OFL.txt).

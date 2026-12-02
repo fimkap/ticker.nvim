@@ -311,6 +311,38 @@ eq(
   table.concat({ img:byte((118 * 400 + 100) * 4 + 1, (118 * 400 + 100) * 4 + 4) }, ",")
 )
 
+---------------------------------------------------------------- glyphs
+
+local glyphs = require "ticker.glyphs"
+check(
+  "glyphs for a price",
+  (function()
+    for ch in ("0123456789.,-USD"):gmatch "." do
+      if not glyphs.glyphs[ch] then
+        return false
+      end
+    end
+    return true
+  end)()
+)
+-- the filler's coverage adds up to the shape's exact area: "-" is a 320×70 rectangle in font units
+local dash = raster.glyph("-", 100)
+local ink = 0
+for i = 0, dash.w * dash.h - 1 do
+  ink = ink + dash.cov[i]
+end
+check("filled area is exact", math.abs(ink - 32 * 7) < 0.05, ink)
+local zero = raster.glyph("0", 80)
+eq("glyph corners are empty", zero.cov[0], 0)
+local zink, full = 0, 0
+for i = 0, zero.w * zero.h - 1 do
+  zink = zink + zero.cov[i]
+  full = math.max(full, zero.cov[i])
+end
+check("a 0 is a ring, not a blob", zink < 0.5 * zero.w * zero.h and full == 1, zink)
+local text = raster.text { w = 60, h = 40, glyphs = { { ch = "7", x = 4, y = 34, em = 40, color = "#ff0000" } } }
+eq("text image size", #text, 60 * 40 * 4)
+
 ---------------------------------------------------------------- views with simulated data
 
 vim.o.columns, vim.o.lines = 140, 50
@@ -402,6 +434,29 @@ for i, line in pairs(rows) do
 end
 check("board lines fit the width", width_ok)
 
+-- the price: block digits three rows tall with the unit beside the last, bold text when there is no room
+local price = require "ticker.ui.price"
+local pl = price.lines { owner = "board", val = 681.2, color = "#ffffff", width = 60, rows = 3, unit = "USD" }
+eq("price in blocks: three rows", #pl, 3)
+check("price in blocks: the unit on the last row", pl[3][2] and pl[3][2][1] == "  USD", vim.inspect(pl[3]))
+pl = price.lines { owner = "board", val = 681.2, color = "#ffffff", width = 8, rows = 3 }
+eq("price with no room for blocks: bold text", pl[1][1][1], "681.20")
+eq("price with no room for blocks: still three rows", #pl, 3)
+
+-- a tick flashes the price green or red
+store.flash[S.sym] = "up"
+require("volt").redraw(S.board.buf, "quote")
+local qmark = api.nvim_buf_get_extmarks(S.board.buf, S.board.ns, { 2, 0 }, { 2, -1 }, { details = true })[1]
+local qgroup = qmark and qmark[4].virt_text[1][2]
+qgroup = type(qgroup) == "table" and qgroup[#qgroup] or qgroup
+eq(
+  "a rising tick turns the price green",
+  qgroup and api.nvim_get_hl(0, { name = qgroup, link = false }).fg,
+  tonumber(require("ticker.ui.draw").palette().up:sub(2), 16)
+)
+store.flash = {}
+require("volt").redraw(S.board.buf, "quote")
+
 -- cards: the symbol, the price, the day's change; a text sparkline beside the price
 -- above the 2-line footer: 3 rows of cards with a blank line between them; padded cards have a blank line inside
 local first_card = #rows - (S.board.compact and 12 or 17)
@@ -423,58 +478,68 @@ end
 check("text crosshair runs through the chart", dotted >= B.H - 1, dotted)
 B.cursor = nil
 
--- pixels: the chart, a small day chart on every card, and the crosshair as a strip of its own
+-- pixels: the chart, a small day chart on every card, the price, and the crosshair as a strip of its own
 kitty.enabled = function()
   return true
+end
+local imgs = require "ticker.ui.images"
+local function id(name)
+  local img = imgs.get(name:match "^%a+", name)
+  return img and img.id or -1
 end
 kitty.sent = {}
 require("ticker.board").redraw()
 local cells = image_cells(B.buf, B.ns)
-local sizes = {}
-for _, n in pairs(cells) do
-  sizes[n] = (sizes[n] or 0) + 1
-end
-eq("board: one image per card and the chart", vim.tbl_count(cells), 13)
-eq("board: the chart fills its cells", sizes[B.H * B.cw], 1)
-local card_size = {}
-for n, k in pairs(sizes) do
-  if n ~= B.H * B.cw then
-    card_size = { n = n, k = k }
+eq("board: the chart fills its cells", cells[id "board"], B.H * B.cw)
+local card_cells = cells[id "board:mini:SPY"]
+check("board: a card's chart is three lines tall", card_cells and card_cells % 3 == 0 and card_cells >= 15, card_cells)
+local with_chart = 0
+for _, sym in ipairs(store.list) do
+  if cells[id("board:mini:" .. sym)] == card_cells then
+    with_chart = with_chart + 1
   end
 end
+eq("board: every card has a chart", with_chart, 12)
+local price_cells = cells[id "board:price"]
+check("board: the price is an image two rows tall", price_cells and price_cells % 2 == 0, price_cells)
+eq("board: nothing else is an image", vim.tbl_count(cells), 14)
+eq("board: images sent (chart, cards, price)", transmits(), 14)
+pl = price.lines { owner = "board", val = 61172.52, color = "#ffffff", width = 60, rows = 2, unit = "USD" }
 check(
-  "board: every card has a chart three lines tall",
-  card_size.k == 12 and card_size.n % 3 == 0,
-  vim.inspect(card_size)
+  "price in pixels: two rows of placeholders",
+  pl[1][1][1]:find(PLACEHOLDER, 1, true) and pl[2][1][1]:find(PLACEHOLDER, 1, true)
 )
-eq("board: 13 images sent", transmits(), 13)
+local wide = select(2, pl[1][1][1]:gsub(PLACEHOLDER, ""))
+pl = price.lines { owner = "board", val = 61172.52, color = "#ffffff", width = wide - 1, rows = 2, unit = "USD" }
+local narrow = select(2, (pl[1][1] and pl[1][1][1] or ""):gsub(PLACEHOLDER, ""))
+check("price in pixels: the unit goes first when space is short", narrow > 0 and narrow < wide, narrow .. " < " .. wide)
+pl = price.lines { owner = "board", val = 61172.52, color = "#ffffff", width = 4, rows = 2, unit = "USD" }
+eq("price in pixels with no room: bold text", pl[1][1][1], "61,172.52")
+require("ticker.board").redraw()
+kitty.sent = {}
 kitty.sent = {}
 require("ticker.board").redraw()
 eq("board: nothing re-sent when nothing changed", transmits(), 0)
 
--- with the cell size read from the terminal, the crosshair is a narrow strip of its own
+-- with the cell size read from the terminal, the crosshair is a narrow strip of its own; the price follows it
 kitty.cell_size()
 kitty.cell_source = "test"
+local bv = store.view(S.sym, S.period, B.cw)
 B.cursor = 20
 require("volt").redraw(B.buf, { "quote", "chart" })
-eq("crosshair sends one strip", transmits(), 1)
+eq("crosshair sends the strip and the price there", transmits(), 2)
 cells = image_cells(B.buf, B.ns)
-eq("crosshair: the chart and the strip share the chart's cells", vim.tbl_count(cells), 14)
-local parts = {}
-for _, n in pairs(cells) do
-  if n ~= card_size.n then
-    parts[#parts + 1] = n
-  end
-end
-table.sort(parts)
-eq("crosshair: the chart and the strip", #parts, 2)
-eq("crosshair: together they fill the chart", (parts[1] or 0) + (parts[2] or 0), B.H * B.cw)
-local strip_cols = (parts[1] or 0) / B.H
-check("crosshair strip is a few columns wide", strip_cols >= 3 and strip_cols <= 9, strip_cols)
+local hair = cells[id "board:hair"]
+eq("crosshair: the chart and the strip fill the chart", (hair or 0) + (cells[id "board"] or 0), B.H * B.cw)
+check("crosshair strip is a few columns wide", hair and hair / B.H >= 3 and hair / B.H <= 9, hair)
 kitty.sent = {}
 B.cursor = 21
 require("volt").redraw(B.buf, { "quote", "chart" })
-eq("moving the crosshair re-sends only the strip", transmits(), 1)
+eq(
+  "moving the crosshair re-sends the strip, and the price if it differs",
+  transmits(),
+  bv.vals[21] == bv.vals[20] and 1 or 2
+)
 check("the strip is small", #table.concat(kitty.sent) < 60000, #table.concat(kitty.sent))
 
 -- with a guessed cell size, Kitty could fit a narrow strip differently from the chart: the whole chart is redrawn
@@ -483,15 +548,9 @@ kitty.sent = {}
 B.cursor = 22
 require("volt").redraw(B.buf, { "quote", "chart" })
 cells = image_cells(B.buf, B.ns)
-local whole = 0
-for _, n in pairs(cells) do
-  if n == B.H * B.cw then
-    whole = whole + 1
-  end
-end
-eq("guessed cell size: one image covers the whole chart", whole, 1)
-eq("guessed cell size: no strip beside it", vim.tbl_count(cells), 13)
-eq("guessed cell size: one image sent", transmits(), 1)
+eq("guessed cell size: one image covers the whole chart", cells[id "board:hair"], B.H * B.cw)
+eq("guessed cell size: the chart itself is hidden", cells[id "board"], nil)
+eq("guessed cell size: one chart image sent", transmits(), bv.vals[22] == bv.vals[21] and 1 or 2)
 B.cursor = nil
 kitty.sent = nil
 kitty.enabled = function()
@@ -558,7 +617,7 @@ for _, n in pairs(side_cells) do
 end
 eq("placeholders fill the sidebar chart", chart_cells, 1)
 eq("every sidebar row has a day chart", row_charts, 12)
-eq("sidebar images sent", transmits(), 13)
+eq("sidebar images sent (chart, rows, price)", transmits(), 14)
 kitty.sent = nil
 kitty.enabled = function()
   return false

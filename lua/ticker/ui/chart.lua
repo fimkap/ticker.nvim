@@ -4,45 +4,8 @@ local draw = require "ticker.ui.draw"
 
 local M = {}
 
----------------------------------------------------------------- images
-
--- Images by name ("board", "board:hair", "board:mini:SPY", …), each owned by a view. An image has two ids
--- used in turn, so a new picture is on screen before the old one is replaced.
-local images = {}
-local next_slot = 1
-
-local function image(owner, name)
-  local img = images[name]
-  if not img then
-    if next_slot + 1 >= 4096 then
-      return nil -- out of ids for this Neovim; callers fall back to text
-    end
-    img = { owner = owner, slots = { next_slot, next_slot + 1 }, turn = 1 }
-    next_slot = next_slot + 2
-    images[name] = img
-  end
-  return img
-end
-
-local function send(img, rgba, w, h, cols, rows, key)
-  local kitty = require "ticker.kitty"
-  img.turn = 3 - img.turn
-  img.id = kitty.id(img.slots[img.turn])
-  kitty.transmit(img.id, rgba, w, h, cols, rows)
-  img.key = key
-end
-
--- the colour that carries an image's id in its placeholder cells
-local function id_color(img)
-  return ("#%06x"):format(img.id)
-end
-
--- pixel size of cols×rows cells, at the terminal's resolution within a sane cap
-local function pixels(cols, rows)
-  local cw_px, ch_px = require("ticker.kitty").cell_size()
-  local scale = math.min(1, 2400 / (cols * cw_px), 1200 / (rows * ch_px))
-  return math.max(cols, math.floor(cols * cw_px * scale + 0.5)), math.max(rows, math.floor(rows * ch_px * scale + 0.5))
-end
+local images = require "ticker.ui.images"
+local image, send, id_color, pixels = images.get, images.send, images.color, images.pixels
 
 local function series_key(parts, v)
   parts[#parts + 1] = v.ref or ""
@@ -53,18 +16,8 @@ local function series_key(parts, v)
   return table.concat(parts, ",")
 end
 
--- Forget a view's images (it closed). Their ids are kept for when it opens again.
-function M.release(owner)
-  local kitty = require "ticker.kitty"
-  for _, img in pairs(images) do
-    if img.owner == owner then
-      for _, slot in ipairs(img.slots) do
-        kitty.delete(kitty.id(slot))
-      end
-      img.key, img.id, img.rgba = nil, nil, nil
-    end
-  end
-end
+-- Forget a view's images (it closed).
+M.release = images.release
 
 ---------------------------------------------------------------- the big chart
 
@@ -224,15 +177,7 @@ function M.mini(owner, sym, cols, rows, dot)
     send(img, rgba, W, H, cols, rows, key)
   end
 
-  local out = {}
-  for r = 1, rows do
-    local cells = {}
-    for c = 1, cols do
-      cells[c] = kitty.cell(r - 1, c - 1)
-    end
-    out[r] = table.concat(cells)
-  end
-  return out, id_color(img)
+  return images.cells(cols, rows), id_color(img)
 end
 
 return M

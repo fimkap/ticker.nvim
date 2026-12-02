@@ -112,8 +112,9 @@ Everywhere else, charts are drawn with text blocks.
 With pixels, the crosshair is a dotted line through the whole chart with a dot
 on the line, and every card and sidebar row shows a small chart of the day:
 green above the previous close (for crypto, the price 24 hours ago), red
-below. With text blocks, the crosshair is a dotted column and the cards and
-rows show sparklines.
+below. The price is set in JetBrains Mono Light, two rows tall. With text
+blocks, the crosshair is a dotted column, the cards and rows show sparklines,
+and the price is in block digits three rows tall.
 
 :checkhealth ticker  shows which renderer is active and why, and the cell
                      size in pixels that images are drawn for.
