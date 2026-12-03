@@ -17,6 +17,7 @@ local NERD = {
   sidebar = 0xF10AB, -- md-dock_right
   board   = 0xF0A1D, -- md-view_dashboard_outline
   connect = 0xF030B, -- md-key_variant
+  signup  = 0xF03CC, -- md-open_in_new
   market  = 0xF04E1, -- md-swap_horizontal
   stocks  = 0xF012A, -- md-chart_line
   crypto  = 0xF0813, -- md-bitcoin
@@ -81,9 +82,10 @@ function M.button(act)
 end
 
 -- Does hint `h` apply now? `keyless` ones (connect) only without a key; neither they nor `live` ones (market)
--- with simulated prices.
+-- with simulated prices; no `data` ones (period, inspect, …) while stocks wait for a key.
 function M.applies(h)
-  if (h.keyless or h.live) and require("ticker.store").mode == "sim" then
+  local mode = require("ticker.store").mode
+  if (h.keyless or h.live) and mode == "sim" or h.data and mode == "locked" then
     return false
   end
   return not (h.keyless and require("ticker.keys").alpaca())

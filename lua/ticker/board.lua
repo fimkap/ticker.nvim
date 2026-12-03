@@ -60,6 +60,9 @@ function M.header()
   local P = draw.palette()
   local info = store.info[S.sym]
   local left = { { info.name, hl(P.text, nil, true) }, { "  " .. info.sym, hl(P.dim) } }
+  if store.mode == "locked" then
+    left = { { "Stocks", hl(P.text, nil, true) }, { ("  %d in your watchlist"):format(#store.list), hl(P.dim) } }
+  end
   return { spread(left, draw.status(store, false, { "ticker.board", "header" }), B.w), {} }
 end
 
@@ -273,6 +276,9 @@ end
 -- The width of the cards' small charts: what the widest name, price and change leave, at most 10 columns.
 -- Returns each card's chart (nil for a card that shows a text sparkline instead).
 local function card_charts()
+  if store.mode == "locked" then
+    return {}
+  end
   local textw = 7 -- "−10.00%"
   for _, sym in ipairs(store.list) do
     local q = store.quotes[sym]
@@ -292,12 +298,14 @@ local function card_charts()
 end
 
 -- One line of a card: "pad", or line 1 (the symbol), 2 (the price) or 3 (the day's change). On the right, the
--- day's chart in pixels across all three lines, or a text sparkline beside the price.
+-- day's chart in pixels across all three lines, or a text sparkline beside the price. While stocks wait for a
+-- key, the cards are a quiet preview: your symbols, no prices, nothing to click.
 local function card_line(sym, kind, charts)
   local P = draw.palette()
-  local act = card_action(sym)
-  local selected = S.sym == sym
-  local bg = selected and P.selected or vim.g.nvmark_hovered == "card_" .. sym and P.card_hover or P.card
+  local locked = store.mode == "locked"
+  local act = not locked and card_action(sym) or nil
+  local selected = not locked and S.sym == sym
+  local bg = selected and P.selected or act and vim.g.nvmark_hovered == "card_" .. sym and P.card_hover or P.card
   local w = B.card_w
 
   if kind == "pad" then
@@ -309,7 +317,7 @@ local function card_line(sym, kind, charts)
   local c = d and (d >= 0 and P.up or P.down) or P.faint
   local left
   if kind == 1 then
-    left = { info.label, hl(selected and P.accent or P.text, bg, true), act }
+    left = { info.label, hl(selected and P.accent or locked and P.dim or P.text, bg, true), act }
   elseif kind == 2 then
     local flash = store.flash[sym]
     local price_fg = flash == "up" and P.up or flash == "down" and P.down or P.text
@@ -367,6 +375,89 @@ function M.grid()
   return lines
 end
 
+---------------------------------------------------------------- connect
+
+local connect_actions = {}
+for _, b in ipairs(ui.connect_card.buttons) do
+  connect_actions[b.id] = { click = ui.connect_runs[b.id], hover = { id = "connect_" .. b.id, redraw = "connect" } }
+end
+
+-- The buttons as chips in a row, `rows` tall (1 or 3), `pad` columns inside each end, `gap` columns apart.
+local function chips(rows, pad, gap)
+  local P = draw.palette()
+  local lines = {}
+  for r = 1, rows do
+    lines[r] = {}
+  end
+  local label_row = rows == 3 and 2 or 1
+  for i, b in ipairs(ui.connect_card.buttons) do
+    local act = connect_actions[b.id]
+    local bg = vim.g.nvmark_hovered == act.hover.id and P.card_hover or P.card
+    local icon, label = ui.button_label(b)
+    local content = { { string.rep(" ", pad), hl(nil, bg), act } }
+    if icon then
+      content[#content + 1] = { icon, hl(P.accent, bg), act }
+    end
+    content[#content + 1] = { label, hl(P.text, bg, true), act }
+    content[#content + 1] = { "  " .. b.key, hl(P.dim, bg), act }
+    content[#content + 1] = { string.rep(" ", pad), hl(nil, bg), act }
+    local cw = draw.width(content)
+    for r = 1, rows do
+      if i > 1 then
+        lines[r][#lines[r] + 1] = { string.rep(" ", gap), hl(nil) }
+      end
+      if r == label_row then
+        vim.list_extend(lines[r], content)
+      else
+        lines[r][#lines[r] + 1] = { string.rep(" ", cw), hl(nil, bg), act }
+      end
+    end
+  end
+  return lines
+end
+
+-- In place of the price, chart, periods and stats while stocks wait for a key: what's needed and three buttons,
+-- centred in the same height, so the board keeps its size when you switch tabs.
+function M.connect()
+  local P = draw.palette()
+  local card = ui.connect_card
+  local height = B.price_rows + B.H + 10 -- quote (price, change, blank), chart (+ axis, blank), slider 3, stats 3
+
+  local function centre(chunks)
+    local line = { { string.rep(" ", math.max(0, math.floor((B.w - draw.width(chunks)) / 2))), hl(nil) } }
+    vim.list_extend(line, chunks)
+    return line
+  end
+
+  local body = {}
+  local lock = require("ticker.ui.hints").icon "lock"
+  if lock then
+    body[#body + 1] = centre { { vim.trim(lock), hl(P.accent) } }
+    body[#body + 1] = {}
+  end
+  body[#body + 1] = centre { { card.title, hl(P.text, nil, true) } }
+  body[#body + 1] = centre { { card.note, hl(P.dim) } }
+  body[#body + 1] = {}
+  -- roomy chips where they fit, tighter ones on a narrow board
+  local row = chips(3, 2, 3)
+  if draw.width(row[1]) > B.w then
+    row = chips(3, 1, 2)
+  end
+  for _, line in ipairs(row) do
+    body[#body + 1] = centre(line)
+  end
+
+  local lines = {}
+  for _ = 1, math.max(0, math.floor((height - #body) / 2)) do
+    lines[#lines + 1] = {}
+  end
+  vim.list_extend(lines, body)
+  while #lines < height do
+    lines[#lines + 1] = {}
+  end
+  return lines
+end
+
 ---------------------------------------------------------------- footer
 
 -- run after Volt's key handler returns: for actions that open or close windows
@@ -387,13 +478,13 @@ end
 -- the hints in display order; `keep` ranks them: the lowest go first when the line is short
 -- stylua: ignore
 local HINTS = {
-  { icon = "period",  key = "1-6", label = "period",  keep = 5, run = function() ui.set_period(S.period % #store.periods + 1) end },
-  { icon = "inspect", key = "h l", label = "inspect", keep = 3, run = toggle_inspect },
-  { icon = "next",    key = "⇥",   label = "next",    keep = 4, run = function() ui.cycle(1) end },
+  { icon = "period",  key = "1-6", label = "period",  keep = 5, run = function() ui.set_period(S.period % #store.periods + 1) end, data = true },
+  { icon = "inspect", key = "h l", label = "inspect", keep = 3, run = toggle_inspect, data = true },
+  { icon = "next",    key = "⇥",   label = "next",    keep = 4, run = function() ui.cycle(1) end, data = true },
   { icon = "market",  key = "m",   label = "market",  keep = 2, run = function() store.toggle_market() end, live = true },
   { icon = "sidebar", key = "s",   label = "sidebar", keep = 2, run = later(function() require("ticker.sidebar").toggle() end) },
   { icon = "connect", key = "c",   label = "connect", keep = 1, run = later(function() require("ticker").connect() end), keyless = true },
-  { icon = "refresh", key = "R",   label = "refresh", keep = 0, run = function() store.refresh_now() end },
+  { icon = "refresh", key = "R",   label = "refresh", keep = 0, run = function() store.refresh_now() end, data = true },
   { icon = "close",   key = "q",   label = "close",   keep = 6, run = later(function() M.close() end) },
 }
 local hint_actions = {}
@@ -448,6 +539,16 @@ M.layout = {
   { name = "title",  lines = M.title },
   { name = "grid",   lines = M.grid },
   { name = "footer", lines = M.footer },
+}
+
+-- stocks without a key: the connect card stands in for the quote, chart, slider and stats
+-- stylua: ignore
+M.locked_layout = {
+  { name = "header",  lines = M.header },
+  { name = "connect", lines = M.connect },
+  { name = "title",   lines = M.title },
+  { name = "grid",    lines = M.grid },
+  { name = "footer",  lines = M.footer },
 }
 
 ---------------------------------------------------------------- window
@@ -621,6 +722,11 @@ local function set_keys()
   map("c", function()
     require("ticker").connect()
   end)
+  map("o", function()
+    if store.mode == "locked" then
+      store.open_signup()
+    end
+  end)
   map("m", store.toggle_market)
   map("R", store.refresh_now)
   map("?", function()
@@ -666,16 +772,17 @@ function M.open()
   B.origin_win = api.nvim_get_current_win()
   B.ns = api.nvim_create_namespace "ticker_board"
   B.key_ns = api.nvim_create_namespace "ticker_board_keys"
+  -- No bufhidden=wipe on the board's buffers: Volt deletes them when the board closes, and its newer versions
+  -- close the window first, which would already have wiped them ("Invalid buffer id", and no reopen on rebuild).
   B.buf = api.nvim_create_buf(false, true)
-  vim.bo[B.buf].bufhidden = "wipe"
 
-  volt.gen_data { { buf = B.buf, layout = M.layout, xpad = B.xpad, ns = B.ns } }
+  local layout = store.mode == "locked" and M.locked_layout or M.layout
+  volt.gen_data { { buf = B.buf, layout = layout, xpad = B.xpad, ns = B.ns } }
   local h = require("volt.state")[B.buf].h
   local w = B.w + 2 * B.xpad
 
   -- dim the editor behind the board
   B.dim_buf = api.nvim_create_buf(false, true)
-  vim.bo[B.dim_buf].bufhidden = "wipe"
   B.dim_win = api.nvim_open_win(B.dim_buf, false, {
     relative = "editor",
     row = 0,
@@ -721,6 +828,7 @@ function M.open()
           or hovered == "help"
           or hovered:match "^period"
           or hovered:match "^card_"
+          or hovered:match "^connect_"
           or hovered:match "^hint_"
         then
           vim.schedule(function()

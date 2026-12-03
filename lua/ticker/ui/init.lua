@@ -22,9 +22,9 @@ function M.ensure_selection()
 end
 
 -- The market tabs, "󰄪 Stocks   󰠓 Crypto": the one shown bright with an accent icon, each a button made by
--- `action(market)`. Without a key, Stocks carries a lock (clicking it asks for the key). Returns the chunks, then
--- the first column and width of the one shown, for the bar under it. Simulated prices have one list, so they get
--- the plain title `plain` and no bar.
+-- `action(market)`. Without a key, Stocks carries a lock (picking it shows how to connect). Returns the chunks,
+-- then the first column and width of the one shown, for the bar under it. Simulated prices have one list, so they
+-- get the plain title `plain` and no bar.
 function M.market_tabs(action, plain)
   local draw, hints = require "ticker.ui.draw", require "ticker.ui.hints"
   local P, hl = draw.palette(), draw.hl
@@ -38,7 +38,7 @@ function M.market_tabs(action, plain)
       col = col + 3
     end
     local act = action(market)
-    local on = store.mode == market
+    local on = store.shown_market() == market
     local lit = on or vim.g.nvmark_hovered == act.hover.id
     local start = col
     local icon = hints.icon(market)
@@ -49,8 +49,9 @@ function M.market_tabs(action, plain)
     local label = market == "stocks" and "Stocks" or "Crypto"
     out[#out + 1] = { label, hl(lit and P.text or P.dim, nil, on), act }
     col = col + draw.strw(label)
-    local lock = market == "stocks" and not on and hints.icon "lock"
+    local lock = market == "stocks" and hints.icon "lock"
     if lock and not require("ticker.keys").alpaca() then
+      lock = vim.trim(lock) -- no space after it: the accent bar ends under the lock when Stocks is shown
       out[#out + 1] = { " " .. lock, hl(lit and P.text or P.faint), act }
       col = col + 1 + draw.strw(lock)
     end
@@ -59,6 +60,60 @@ function M.market_tabs(action, plain)
     end
   end
   return out, at, w
+end
+
+-- What the views show in place of prices when you pick Stocks without a key (store mode "locked"): what's
+-- needed, then three buttons. Each view lays them out and makes the buttons; nothing asks for the key until
+-- you press "Enter my key".
+-- stylua: ignore
+M.connect_card = {
+  title = "Live stock prices need a free Alpaca key",
+  note  = "Free at app.alpaca.markets. Your key stays on this machine.",
+  buttons = {
+    { id = "signup",  icon = "signup",  label = "Get a free key", key = "o", arrow = true },
+    { id = "connect", icon = "connect", label = "Enter my key",   key = "c" },
+    { id = "crypto",  icon = "crypto",  label = "Back to crypto", key = "m" },
+  },
+}
+
+-- what each button does; the key prompt waits for the click or key that asked, so it has the command line
+M.connect_runs = {
+  signup = function()
+    store.open_signup()
+  end,
+  connect = function()
+    vim.schedule(function()
+      require("ticker").connect()
+    end)
+  end,
+  crypto = function()
+    store.set_market "crypto"
+  end,
+}
+
+-- A button's label: its icon, or an arrow after "Get a free key" when there are no icons.
+function M.button_label(b)
+  local icon = require("ticker.ui.hints").icon(b.icon)
+  return icon, b.label .. ((not icon and b.arrow) and " ↗" or "")
+end
+
+-- Split `text` into lines of at most `width` columns, at spaces.
+function M.wrap(text, width)
+  local draw = require "ticker.ui.draw"
+  local lines, line = {}, ""
+  for word in text:gmatch "%S+" do
+    local next_line = line == "" and word or (line .. " " .. word)
+    if line ~= "" and draw.strw(next_line) > width then
+      lines[#lines + 1] = line
+      line = word
+    else
+      line = next_line
+    end
+  end
+  if line ~= "" then
+    lines[#lines + 1] = line
+  end
+  return lines
 end
 
 -- The line under the tabs: a rule `width` columns wide with an accent bar under columns at+1 … at+w.

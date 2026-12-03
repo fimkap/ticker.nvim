@@ -16,8 +16,9 @@ COMMANDS                                                     *ticker-commands*
                        chart, periods, stats and a grid of cards.
 :Ticker sidebar        Toggle the sidebar: a split beside your code. It does
                        not take focus; clicks hand focus back to your code.
-:Ticker stocks         Show your stock watchlist. Without a key it asks for
-                       one first. Opens the board when no view is open.
+:Ticker stocks         Show your stock watchlist. Without a key it shows how
+                       to get and enter one. Opens the board when no view is
+                       open.
 :Ticker crypto         Show crypto (no key needed). Opens the board when no
                        view is open.
 :Ticker connect        Enter your Alpaca key. It is checked against Alpaca,
@@ -38,6 +39,7 @@ Board ~
   m                switch between stocks and crypto
   s                toggle the sidebar
   c                connect your key
+  o                open Alpaca's site for a free key (Stocks without one)
   R                refresh
   ?                show or hide the key hints
   q, <Esc>         close
@@ -68,8 +70,10 @@ Alpaca's public crypto data. Stocks need your own free Alpaca key and come
 from the IEX feed. With a key the views open on stocks (or on crypto with
 `market = "crypto"`), and m, the tabs or :Ticker stocks / :Ticker crypto
 switch between the two. Without one they show crypto, with a lock on the
-Stocks tab; picking Stocks then asks for your key (as :Ticker connect does)
-and shows your stocks once it works.
+Stocks tab. Picking Stocks then shows your watchlist without prices and a
+card with three buttons: Get a free key (o, opens app.alpaca.markets), Enter
+my key (c, as :Ticker connect does) and Back to crypto (m). Nothing asks for
+the key until you choose to enter it; once it works, your stocks appear.
 
 Keys are looked up in this order:
   1. $TICKER_ALPACA_KEY_ID and $TICKER_ALPACA_SECRET

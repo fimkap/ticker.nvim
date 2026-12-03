@@ -95,9 +95,9 @@ function M.head()
   local tabs, at, w = ui.market_tabs(tab_action, "Watchlist")
   if store.mode ~= "sim" and draw.width(left) + draw.width(tabs) + 1 + draw.width(right) > SB.W then
     -- too narrow for both tabs: the one shown, which switches when clicked
-    local P, other = draw.palette(), store.mode == "stocks" and "crypto" or "stocks"
-    local label = (require("ticker.ui.hints").icon(store.mode) or "")
-      .. (store.mode == "stocks" and "Stocks" or "Crypto")
+    local shown = store.shown_market()
+    local P, other = draw.palette(), shown == "stocks" and "crypto" or "stocks"
+    local label = (require("ticker.ui.hints").icon(shown) or "") .. (shown == "stocks" and "Stocks" or "Crypto")
     tabs, at, w = { { label, hl(P.text, nil, true), tab_action(other) } }, 0, draw.strw(label)
   end
   vim.list_extend(left, tabs)
@@ -120,14 +120,16 @@ local function row_action(sym)
   return row_actions[sym]
 end
 
+-- One watchlist row. While stocks wait for a key, the rows are a quiet preview: your symbols, no prices.
 local function row(sym, widths)
   local P = draw.palette()
+  local locked = store.mode == "locked"
   local info, q = store.info[sym], store.quotes[sym]
-  local sel = sym == S.sym
+  local sel = not locked and sym == S.sym
+  local act = not locked and row_action(sym) or nil
   local bg = sel and (SB.focused and P.selected_focus or P.selected)
-    or vim.g.nvmark_hovered == "sbrow_" .. sym and P.card_hover
+    or act and vim.g.nvmark_hovered == "sbrow_" .. sym and P.card_hover
     or P.bg
-  local act = row_action(sym)
   local d, pct = store.day_change(sym)
   local c = d and (d >= 0 and P.up or P.down) or P.faint
   local price = q and fmt.price(q.price) or "—"
@@ -137,7 +139,7 @@ local function row(sym, widths)
 
   local line = {}
   push(line, sel and "▎" or " ", hl(P.accent, bg), act)
-  push(line, info.label, hl(sel and P.accent or P.text, bg, true), act)
+  push(line, info.label, hl(sel and P.accent or locked and P.dim or P.text, bg, true), act)
   -- right side: [sparkline]  price  change
   local right_w = (widths.spark > 0 and widths.spark + 2 or 0) + widths.price + 2 + 8
   push(line, string.rep(" ", math.max(1, SB.W - 2 - strw(info.label) - right_w)), hl(nil, bg), act)
@@ -305,6 +307,49 @@ function M.periods()
   return { line }
 end
 
+---------------------------------------------------------------- connect
+
+local connect_actions = {}
+for _, b in ipairs(ui.connect_card.buttons) do
+  connect_actions[b.id] = {
+    click = from_mouse(ui.connect_runs[b.id]),
+    hover = { id = "sbconnect_" .. b.id, redraw = "connect" },
+  }
+end
+
+-- In place of the selected symbol's price and chart while stocks wait for a key: what's needed, wrapped to the
+-- sidebar, then the three buttons as full-width rows with their keys on the right.
+function M.connect()
+  local P = draw.palette()
+  local card = ui.connect_card
+  local lines = { {}, { pad(), { string.rep("─", SB.cw), hl(P.rule) } }, {} }
+  for _, text in ipairs(ui.wrap(card.title, SB.cw)) do
+    lines[#lines + 1] = { pad(), { text, hl(P.text, nil, true) } }
+  end
+  for _, text in ipairs(ui.wrap(card.note, SB.cw)) do
+    lines[#lines + 1] = { pad(), { text, hl(P.dim) } }
+  end
+  for _, b in ipairs(card.buttons) do
+    local act = connect_actions[b.id]
+    local bg = vim.g.nvmark_hovered == act.hover.id and P.card_hover or P.card
+    local icon, label = ui.button_label(b)
+    local left = { { " ", hl(nil, bg), act } }
+    if icon then
+      left[#left + 1] = { icon, hl(P.accent, bg), act }
+    end
+    left[#left + 1] = { label, hl(P.text, bg, true), act }
+    local right = { { b.key .. " ", hl(P.dim, bg), act } }
+    local gap = math.max(1, SB.cw - draw.width(left) - draw.width(right))
+    lines[#lines + 1] = {}
+    local line = { pad() }
+    vim.list_extend(line, left)
+    line[#line + 1] = { string.rep(" ", gap), hl(nil, bg), act }
+    vim.list_extend(line, right)
+    lines[#lines + 1] = line
+  end
+  return lines
+end
+
 ---------------------------------------------------------------- foot
 
 local function toggle_inspect()
@@ -324,13 +369,13 @@ end
 -- the hints, two to a line; `back` has no button (a click already hands focus back)
 -- stylua: ignore
 local HINTS = {
-  { icon = "symbol",  key = "j k", label = "symbol",  run = function() ui.cycle(1) end },
-  { icon = "period",  key = "1-6", label = "period",  run = function() ui.set_period(S.period % #store.periods + 1) end },
-  { icon = "inspect", key = "h l", label = "inspect", run = toggle_inspect },
+  { icon = "symbol",  key = "j k", label = "symbol",  run = function() ui.cycle(1) end, data = true },
+  { icon = "period",  key = "1-6", label = "period",  run = function() ui.set_period(S.period % #store.periods + 1) end, data = true },
+  { icon = "inspect", key = "h l", label = "inspect", run = toggle_inspect, data = true },
   { icon = "board",   key = "⏎",   label = "board",   run = later(function() require("ticker.board").open() end) },
   { icon = "market",  key = "m",   label = "market",  run = function() store.toggle_market() end, live = true },
   { icon = "connect", key = "c",   label = "connect", run = later(function() require("ticker").connect() end), keyless = true },
-  { icon = "refresh", key = "R",   label = "refresh", run = function() store.refresh_now() end },
+  { icon = "refresh", key = "R",   label = "refresh", run = function() store.refresh_now() end, data = true },
   { icon = "close",   key = "q",   label = "close",   run = later(function() M.close() end) },
   { icon = "back",    key = "Esc", label = "back" },
 }
@@ -399,6 +444,14 @@ local function measure()
 end
 
 local function layout()
+  if store.mode == "locked" then
+    return {
+      { name = "head", lines = M.head },
+      { name = "list", lines = M.list },
+      { name = "connect", lines = M.connect },
+      { name = "foot", lines = M.foot },
+    }
+  end
   local L = {
     { name = "head", lines = M.head },
     { name = "list", lines = M.list },
@@ -568,6 +621,11 @@ local function set_keys()
   end)
   map("c", function()
     require("ticker").connect()
+  end)
+  map("o", function()
+    if store.mode == "locked" then
+      store.open_signup()
+    end
   end)
   map("m", store.toggle_market)
   map("R", store.refresh_now)

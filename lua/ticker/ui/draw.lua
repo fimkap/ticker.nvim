@@ -161,6 +161,9 @@ function M.status(store, compact, where)
   elseif st.state == "auth" then
     return compact and { { "● ", hl(P.down) }, { "key", hl(P.dim) } }
       or { { "● ", hl(P.down) }, { "Key rejected · :Ticker connect", hl(P.dim) } }
+  elseif st.state == "locked" then
+    return compact and { { "○ ", hl(P.faint) }, { now, hl(P.dim) } }
+      or { { "○ ", hl(P.faint) }, { "Not connected  ", hl(P.dim) }, { now, hl(P.text) } }
   end
   local frame = require("ticker.ui.spinner").frame(where[1], where[2])
   return compact and { { frame .. " ", hl(P.accent) }, { "…", hl(P.dim) } }

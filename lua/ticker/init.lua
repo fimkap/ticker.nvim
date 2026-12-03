@@ -71,6 +71,7 @@ function M.connect()
   vim.api.nvim_echo({
     { "Ticker uses your own Alpaca key for live stock prices. A free account works:\n", "Normal" },
     { "  https://app.alpaca.markets → API Keys (paper or live). The key stays on this machine.\n", "Comment" },
+    { "  No key yet? Press Esc. Crypto works without one.\n", "Comment" },
   }, false, {})
   local id = vim.trim(vim.fn.inputsecret "Alpaca API key ID: ")
   if id == "" then
@@ -114,6 +115,9 @@ function M.disconnect()
     )
   elseif removed then
     vim.notify("ticker: key removed. Showing crypto.", vim.log.levels.INFO)
+  end
+  if not source then
+    require("ticker.store").market = nil -- back to the default: crypto, as without a key
   end
   require("ticker.store").reload()
 end

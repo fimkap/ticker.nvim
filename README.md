@@ -61,14 +61,14 @@ Nothing runs until you open a view: no timers and no network.
 |---|---|
 | `:Ticker` | Toggle the board |
 | `:Ticker sidebar` | Toggle the sidebar |
-| `:Ticker stocks` | Show your stock watchlist (asks for your key if there's none) |
+| `:Ticker stocks` | Show your stock watchlist (without a key, how to get and enter one) |
 | `:Ticker crypto` | Show crypto (no key needed) |
 | `:Ticker connect` | Enter your Alpaca key for live stocks |
 | `:Ticker disconnect` | Remove the saved key and go back to crypto |
 | `:Ticker refresh` | Fetch everything now |
 | `:checkhealth ticker` | Where the key was found, the feed's state, and which chart renderer is active |
 
-Keys in the board: `1`–`6` or `H` / `L` pick the period, `h` / `l` move the crosshair, `Tab` / `S-Tab` change symbol, `m` switches between stocks and crypto, `s` toggles the sidebar, `c` connects, `R` refreshes, `q` closes, and `?` shows or hides these hints.
+Keys in the board: `1`–`6` or `H` / `L` pick the period, `h` / `l` move the crosshair, `Tab` / `S-Tab` change symbol, `m` switches between stocks and crypto, `s` toggles the sidebar, `c` connects, `o` opens Alpaca's site for a key (on Stocks without one), `R` refreshes, `q` closes, and `?` shows or hides these hints.
 
 Keys in the sidebar (after `<C-w>l`; the selected row brightens while the sidebar has focus): `j` / `k` change symbol, `1`–`6` pick the period, `h` / `l` move the crosshair, `m` switches between stocks and crypto, `Enter` opens the board, `q` closes, `Esc` goes back to your code, `?` shows the hints.
 
@@ -81,7 +81,7 @@ Ticker never ships an API key. You use your own, as with AI plugins.
 - **Crypto, no key needed:** live prices from Alpaca's public crypto data, around the clock.
 - **Stocks, with your key:** your stock watchlist, live from Alpaca's free IEX feed. A free account at [app.alpaca.markets](https://app.alpaca.markets) works; paper-trading keys are enough.
 
-With a key, the views open on stocks and you can switch to crypto and back any time (`m`, the tabs, or `:Ticker stocks` / `:Ticker crypto`). Set `market = "crypto"` to open on crypto instead. Without a key, they show crypto and the Stocks tab carries a lock: clicking it (or `m`, or `:Ticker stocks`) asks for your key, then shows your stocks.
+With a key, the views open on stocks and you can switch to crypto and back any time (`m`, the tabs, or `:Ticker stocks` / `:Ticker crypto`). Set `market = "crypto"` to open on crypto instead. Without a key, they show crypto and the Stocks tab carries a lock. Clicking it (or `m`, or `:Ticker stocks`) shows your stock watchlist without prices and a card with three buttons: **Get a free key** opens Alpaca's site, **Enter my key** asks for it, and **Back to crypto** returns. Nothing asks for a key until you choose to enter one.
 - **Simulated:** `provider = "sim"` for offline work and screenshots.
 
 Ticker looks for a key in this order:

@@ -1,7 +1,7 @@
 -- Render Ticker's views to an HTML page, headless. Kitty images are laid over their placeholder cells.
---   nvim --headless --clean -l scripts/render.lua out.html [sim|crypto] [cols] [lines]
+--   nvim --headless --clean -l scripts/render.lua out.html [sim|crypto|locked] [cols] [lines]
 -- TICKER_HINTS=1 renders with the key hints shown.
--- "crypto" fetches live crypto prices from Alpaca (no key needed).
+-- "crypto" fetches live crypto prices from Alpaca (no key needed); "locked" shows Stocks picked without a key.
 local env = dofile(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h") .. "/tests/env.lua")
 package.path = env.root .. "/tests/?.lua;" .. package.path
 
@@ -31,6 +31,11 @@ local store = require "ticker.store"
 local S = require "ticker.state"
 local draw = require "ticker.ui.draw"
 local PLACEHOLDER = kitty.utf8(0x10EEEE)
+
+if mode == "locked" then
+  require("ticker.keys").alpaca = function() end -- as if there were no key, whatever this machine has
+  store.set_market "stocks"
+end
 
 -- placeholders say which cell of their image they show: diacritic -> row or column number
 local UTF8_CHAR = "[%z\1-\127\194-\244][\128-\191]*"
@@ -130,6 +135,9 @@ local function capture(buf, ns, width, height, title)
 end
 
 local function wait_data()
+  if mode == "locked" then
+    return
+  end
   vim.wait(mode == "sim" and 3000 or 15000, function()
     local sym = S.sym
     return sym

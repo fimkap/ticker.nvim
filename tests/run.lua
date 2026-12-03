@@ -392,6 +392,7 @@ vim.wait(3000, function()
   return store.bars.SPY and store.bars.SPY["1D"] and store.quotes.SPY ~= nil
 end, 20)
 check("board opens", S.board.win and api.nvim_win_is_valid(S.board.win))
+local full_board_height = api.nvim_win_get_height(S.board.win) -- the locked board must match it
 eq("no terminal cursor in the board", vim.o.guicursor, "a:TickerHiddenCursor")
 eq("a hidden cursor", api.nvim_get_hl(0, { name = "TickerHiddenCursor" }).blend, 100)
 check("board has 12 cards", #store.list == 12, #store.list)
@@ -674,6 +675,20 @@ kitty.enabled = function()
   return false
 end
 
+-- Volt deletes the board's buffers itself; since Volt 4351c5c it closes their windows first, so buffers that
+-- wiped themselves with their window made it fail ("Invalid buffer id") and a rebuild never reopened the board
+check(
+  "the board's buffers outlive their windows until Volt deletes them",
+  vim.bo[S.board.buf].bufhidden ~= "wipe" and vim.bo[S.board.dim_buf].bufhidden ~= "wipe"
+)
+local bufs_before = #api.nvim_list_bufs()
+require("ticker.board").rebuild()
+vim.wait(1000, function()
+  return require("ticker.board").is_open()
+end, 20)
+check("a rebuild opens the board again", require("ticker.board").is_open())
+eq("and leaves no buffers behind", #api.nvim_list_bufs(), bufs_before)
+
 ticker.close()
 vim.wait(100)
 check("board closes", not (S.board.win and api.nvim_win_is_valid(S.board.win)))
@@ -851,26 +866,78 @@ do
   key, store.market = nil, nil
   store.init(true)
   eq("no key starts on crypto", store.mode, "crypto")
+  local keyless_tabs = ui_mod.market_tabs(tab_act, "Watchlist")
+  eq("a lock on Stocks", keyless_tabs[3] and keyless_tabs[3][1], " \u{F0341}")
+  check("and only there", #keyless_tabs == 6, #keyless_tabs)
+  check("without a key: the connect hint", hints.applies { keyless = true })
+
+  -- picking Stocks without a key shows your watchlist locked, with a card on how to connect; no prompt yet
   local real_connect, connecting = ticker.connect, false
   ticker.connect = function()
     connecting = true
   end
-  check("stocks need a key", not store.set_market "stocks" and store.mode == "crypto")
+  check("picking stocks without a key locks them", store.set_market "stocks" and store.mode == "locked")
+  eq("your stock watchlist, without prices", store.list[1] .. " " .. tostring(store.quotes.SPY), "SPY nil")
+  eq("and no feed", store.status.state, "locked")
+  check("which fetches nothing", pcall(store.step))
+  vim.wait(100)
+  check("nothing asks for the key yet", not connecting)
+  local tabs_l, at_l, w_l = ui_mod.market_tabs(tab_act, "Watchlist")
+  check("Stocks is the tab shown", api.nvim_get_hl(0, { name = tabs_l[2][2] }).bold)
+  eq("its bar ends under the lock", at_l .. "," .. w_l, "0,10")
+  check("no period or symbol hints, with nothing to show", not hints.applies { data = true })
+  check("but the market and connect ones", hints.applies { live = true } and hints.applies { keyless = true })
+
+  ticker.open()
+  local all = table.concat(vim.tbl_values(texts(S.board.buf, S.board.ns)), "\n")
+  local card = ui_mod.connect_card
+  check("the board says what's needed", all:find(card.title, 1, true) and all:find(card.note, 1, true))
+  check(
+    "with three buttons and their keys",
+    all:find("Get a free key  o", 1, true) and all:find("Enter my key  c", 1, true) and all:find("Back to crypto  m", 1, true),
+    all
+  )
+  check("that it isn't connected", all:find("Not connected", 1, true))
+  check("and your watchlist, without prices", all:find("NVDA", 1, true) and all:find("—", 1, true))
+  eq("the board keeps its size", api.nvim_win_get_height(S.board.win), full_board_height)
+
+  local opened, real_open = nil, vim.ui.open
+  vim.ui.open = function(url)
+    opened = url
+    return {}, nil
+  end
+  api.nvim_feedkeys("o", "x", false)
+  eq("o opens Alpaca's site", opened, "https://app.alpaca.markets")
+  vim.ui.open = function()
+    return nil, "no handler found"
+  end
+  notes = {}
+  store.open_signup()
+  check("without a browser, it says where to go", notes[1] and notes[1]:find("app.alpaca.markets", 1, true), notes[1])
+  vim.ui.open = real_open
+  ui_mod.connect_runs.connect()
   vim.wait(200, function()
     return connecting
   end, 10)
-  check("so picking stocks asks for one", connecting)
+  check("Enter my key asks for it", connecting)
   ticker.connect = real_connect
-  local keyless_tabs = require("ticker.ui").market_tabs(tab_act, "Watchlist")
-  check(
-    "a lock on Stocks",
-    keyless_tabs[3] and keyless_tabs[3][1] == " \u{F0341} ",
-    keyless_tabs[3] and keyless_tabs[3][1]
-  )
-  check("and only there", #keyless_tabs == 6, #keyless_tabs)
-  check("without a key: the connect hint", hints.applies { keyless = true })
 
-  key = { id = "test", secret = "test" }
+  ticker.sidebar()
+  local side_all = table.concat(vim.tbl_values(texts(S.side.buf, S.side.ns)), "\n")
+  check("the sidebar has the card too", side_all:find("Live stock prices", 1, true) and side_all:find("Back to crypto", 1, true))
+  check("its lines fit", vim.iter(vim.tbl_values(texts(S.side.buf, S.side.ns))):all(function(l)
+    return vim.api.nvim_strwidth(l) <= S.side.W
+  end))
+  require("ticker.sidebar").close()
+  ticker.close()
+  vim.wait(100)
+
+  ui_mod.connect_runs.crypto()
+  eq("Back to crypto", store.mode, "crypto")
+  check("m locks stocks again", store.toggle_market() and store.mode == "locked")
+  check("and goes back to crypto", store.toggle_market() and store.mode == "crypto")
+
+  key, store.market = { id = "test", secret = "test" }, nil
   ticker.setup { renderer = "blocks", market = "crypto" }
   store.init(true)
   eq("market = crypto starts on crypto with a key", store.mode, "crypto")

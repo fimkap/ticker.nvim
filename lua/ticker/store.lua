@@ -18,7 +18,9 @@ M.periods = {
 -- how long each period's bars stay fresh, in seconds
 local TTL = { ["1D"] = 300, ["5D"] = 1800, ["1M"] = 3600, ["6M"] = 21600, ["1Y"] = 21600, ["5Y"] = 86400 }
 
-M.mode = nil -- "stocks" (your Alpaca key) | "crypto" (no key needed) | "sim"
+-- "stocks" (your Alpaca key) | "crypto" (no key needed) | "sim" | "locked" (you picked stocks without a key: the
+-- views show your watchlist without prices and how to connect, and nothing is fetched)
+M.mode = nil
 M.market = nil -- the market you switched to ("stocks" | "crypto"); nil until you switch, then config.market
 M.provider = nil
 M.list = {} -- symbols in watchlist order
@@ -56,7 +58,7 @@ end
 ---------------------------------------------------------------- cache
 
 local function save_cache(force)
-  if not M.mode or M.mode == "sim" then
+  if not M.mode or M.mode == "sim" or M.mode == "locked" then
     return
   end
   local now = os.time()
@@ -84,7 +86,7 @@ local function valid_series(s)
 end
 
 local function load_cache()
-  if M.mode == "sim" then
+  if M.mode == "sim" or M.mode == "locked" then
     return
   end
   local c = require("ticker.cache").load(M.mode)
@@ -116,7 +118,16 @@ function M.init(force)
   local o = cfg.options
   local keys = require "ticker.keys"
   local market = M.market or o.market
-  local mode = o.provider == "sim" and "sim" or (market == "stocks" and keys.alpaca() and "stocks" or "crypto")
+  local mode
+  if o.provider == "sim" then
+    mode = "sim"
+  elseif market == "stocks" and keys.alpaca() then
+    mode = "stocks"
+  elseif M.market == "stocks" then
+    mode = "locked" -- only when you picked stocks: without a key, the views open on live crypto
+  else
+    mode = "crypto"
+  end
   if M.mode == mode and not force then
     return false
   end
@@ -127,6 +138,8 @@ function M.init(force)
   M.mode = mode
   if mode == "sim" then
     M.provider = require("ticker.providers.sim").new()
+  elseif mode == "locked" then
+    M.provider = { kind = "locked", label = "Alpaca" } -- fetches nothing: step() skips it
   else
     M.provider = require("ticker.providers.alpaca").new(
       mode == "stocks" and "stocks" or "crypto",
@@ -150,7 +163,7 @@ function M.init(force)
   end
 
   M.quotes, M.bars, M.flash = {}, {}, {}
-  M.status = { state = "loading" }
+  M.status = { state = mode == "locked" and "locked" or "loading" }
   inflight, last_quotes, backoff, next_try, views = {}, 0, 0, 0, {}
   load_cache()
   return true
@@ -163,17 +176,11 @@ function M.reload()
   notify { reset = true }
 end
 
--- Show "stocks" or "crypto". Stocks need your key: without one this asks for it (:Ticker connect, which shows
--- stocks once the key works) and returns false.
+-- Show "stocks" or "crypto". Stocks without your key show the watchlist without prices and how to connect
+-- (mode "locked"); nothing asks for the key until you choose to enter it.
 function M.set_market(market)
   if cfg.options.provider == "sim" then
     vim.notify('ticker: showing simulated prices (provider = "sim")', vim.log.levels.INFO)
-    return false
-  end
-  if market == "stocks" and not require("ticker.keys").alpaca() then
-    vim.schedule(function() -- after the click or key that asked, so the prompt has the command line to itself
-      require("ticker").connect()
-    end)
     return false
   end
   M.market = market
@@ -183,8 +190,27 @@ function M.set_market(market)
   return true
 end
 
+-- the market on screen: "locked" shows stocks
+function M.shown_market()
+  return M.mode == "locked" and "stocks" or M.mode
+end
+
 function M.toggle_market()
-  return M.set_market(M.mode == "stocks" and "crypto" or "stocks")
+  return M.set_market(M.shown_market() == "stocks" and "crypto" or "stocks")
+end
+
+-- Open Alpaca's site, where a free account gets a key. Returns false when no browser could be opened.
+M.signup_url = "https://app.alpaca.markets"
+function M.open_signup()
+  local ok, cmd, err = pcall(vim.ui.open, M.signup_url)
+  local why = not ok and cmd or err
+  if why then
+    vim.notify(
+      ("ticker: couldn't open a browser (%s). Go to %s to get a key."):format(tostring(why), M.signup_url),
+      vim.log.levels.WARN
+    )
+  end
+  return not why
 end
 
 ---------------------------------------------------------------- market hours
@@ -339,7 +365,7 @@ end
 
 -- Called every second while a view is open: fetch whatever is due.
 function M.step()
-  if not M.provider then
+  if not M.provider or M.mode == "locked" then
     return
   end
   local now = os.time()
