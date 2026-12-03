@@ -1,5 +1,7 @@
 # ticker.nvim
 
+[![tests](https://github.com/fimkap/ticker.nvim/actions/workflows/test.yml/badge.svg)](https://github.com/fimkap/ticker.nvim/actions/workflows/test.yml)
+
 A market board and sidebar for Neovim, built with [Volt](https://github.com/nvzone/volt).
 
 <p align="center">
@@ -146,8 +148,11 @@ colors = { up = "#26a69a", down = "#ef5350", accent = "#42a5f5" },
 ./tests/run.sh                                                           # unit, view and mouse tests, headless
 nvim --headless --clean -l scripts/render.lua out.html sim               # render the views to HTML
 nvim --headless --clean -l scripts/render.lua out.html crypto            # the same with live crypto prices
+nvim --headless --clean -l scripts/render.lua out.html locked            # Stocks picked without a key
 python3 scripts/glyphs.py JetBrainsMono-Light.ttf > lua/ticker/glyphs.lua  # the price's digit shapes
 ```
+
+GitHub Actions runs the tests on every push and once a day, against Volt's latest commit with Neovim 0.10.4, the current release and nightly, so a change in Volt or Neovim that breaks Ticker shows up there first.
 
 The renders lay each Kitty image over its placeholder cells, so pixel charts can be checked without Kitty. Design notes are in [docs/SPEC-v1.md](docs/SPEC-v1.md) and [docs/SPEC-v2.md](docs/SPEC-v2.md).
 

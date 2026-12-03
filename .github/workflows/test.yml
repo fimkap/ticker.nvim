@@ -1,0 +1,46 @@
+# The unit, view and mouse tests, headless, against Volt's latest commit and three Neovims: the oldest
+# supported, the current release and nightly. It also runs every day, so a change in Volt or Neovim that breaks
+# Ticker shows up here before users meet it. Nightly may fail without failing the run.
+name: tests
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Neovim ${{ matrix.neovim }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    continue-on-error: ${{ matrix.neovim == 'nightly' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        neovim: [v0.10.4, stable, nightly]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Neovim ${{ matrix.neovim }}
+        run: |
+          curl -fsSL "https://github.com/neovim/neovim/releases/download/${{ matrix.neovim }}/nvim-linux-x86_64.tar.gz" \
+            | tar -xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/nvim-linux-x86_64/bin" >> "$GITHUB_PATH"
+
+      - name: Volt, latest commit
+        run: git clone --quiet --depth 1 https://github.com/nvzone/volt "$RUNNER_TEMP/volt"
+
+      - name: Versions
+        run: |
+          nvim --version | head -1 | tee -a "$GITHUB_STEP_SUMMARY"
+          git -C "$RUNNER_TEMP/volt" log -1 --format='Volt %h %s (%cs)' | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Tests
+        run: ./tests/run.sh
+        env:
+          VOLT: ${{ runner.temp }}/volt
