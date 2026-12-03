@@ -68,12 +68,9 @@ function M.connect()
     )
   end
 
-  vim.api.nvim_echo({
-    { "Ticker uses your own Alpaca key for live stock prices. A free account works:\n", "Normal" },
-    { "  https://app.alpaca.markets → API Keys (paper or live). The key stays on this machine.\n", "Comment" },
-    { "  No key yet? Press Esc. Crypto works without one.\n", "Comment" },
-  }, false, {})
-  local id = vim.trim(vim.fn.inputsecret "Alpaca API key ID: ")
+  -- straight to the prompt: you chose to enter a key, and lines printed above it would first stop at
+  -- "Press ENTER". Where to get a key is on the Stocks card, in the README and in :help ticker.
+  local id = vim.trim(vim.fn.inputsecret "Alpaca API key ID (Esc cancels): ")
   if id == "" then
     return vim.notify("ticker: cancelled", vim.log.levels.INFO)
   end
