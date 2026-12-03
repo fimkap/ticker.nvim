@@ -14,8 +14,9 @@ COMMANDS                                                     *ticker-commands*
 
 :Ticker                Toggle the board: a centred float with one symbol's
                        chart, periods, stats and a grid of cards.
-:Ticker sidebar        Toggle the sidebar: a split beside your code. It does
-                       not take focus; clicks hand focus back to your code.
+:Ticker sidebar        Toggle the sidebar: a split beside your code. Opening
+                       it keeps you in your code; click it or use <C-w>l to
+                       use its keys.
 :Ticker stocks         Show your stock watchlist. Without a key it shows how
                        to get and enter one. Opens the board when no view is
                        open.
@@ -44,7 +45,7 @@ Board ~
   ?                show or hide the key hints
   q, <Esc>         close
 
-Sidebar (after <C-w>l) ~
+Sidebar (after a click or <C-w>l) ~
   j, k             next or previous symbol
   1-6, H, L        choose the period
   h, l             move the crosshair

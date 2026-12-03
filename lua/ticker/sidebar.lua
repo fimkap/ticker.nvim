@@ -1,5 +1,6 @@
 -- The sidebar: a split beside your code with the watchlist as rows and the selected symbol's chart below.
--- It never takes focus on its own: opening it keeps you where you were, and mouse clicks hand focus back.
+-- It never takes focus on its own: opening it keeps you where you were. A click or <C-w>l focuses it, like any
+-- window, so its keys work; Esc goes back to your code.
 local api = vim.api
 local volt = require "volt"
 local S = require "ticker.state"
@@ -56,33 +57,15 @@ local function cross(v)
   end
 end
 
--- Run a mouse action and give focus back to the window the user was in.
--- Volt calls actions from vim.on_key, before Neovim moves the cursor into the clicked window.
-local function from_mouse(fn)
-  return function()
-    local from = api.nvim_get_current_win()
-    fn()
-    if from ~= SB.win then
-      SB.passing = true -- the click only passes through the sidebar: it doesn't take focus
-      vim.schedule(function()
-        SB.passing = nil
-        if api.nvim_win_is_valid(from) and api.nvim_get_current_win() == SB.win then
-          api.nvim_set_current_win(from)
-        end
-      end)
-    end
-  end
-end
-
 ---------------------------------------------------------------- head
 
 local tab_actions = {}
 local function tab_action(market)
   tab_actions[market] = tab_actions[market]
     or {
-      click = from_mouse(function()
+      click = function()
         store.set_market(market)
-      end),
+      end,
       hover = { id = "sbtab_" .. market, redraw = "head" },
     }
   return tab_actions[market]
@@ -112,9 +95,9 @@ local row_actions = {}
 local function row_action(sym)
   row_actions[sym] = row_actions[sym]
     or {
-      click = from_mouse(function()
+      click = function()
         ui.select(sym)
-      end),
+      end,
       hover = { id = "sbrow_" .. sym, redraw = "list" },
     }
   return row_actions[sym]
@@ -232,9 +215,9 @@ local chart_action = {
       SB.hover_col = math.max(1, math.min(SB.cw, vim.fn.getmousepos().column - 1))
     end,
   },
-  click = from_mouse(function()
+  click = function()
     SB.cursor = SB.hover_col
-  end),
+  end,
 }
 
 function M.chart()
@@ -280,9 +263,9 @@ end
 local period_actions = {}
 for k = 1, #store.periods do
   period_actions[k] = {
-    click = from_mouse(function()
+    click = function()
       ui.set_period(k)
-    end),
+    end,
     hover = { id = "sbperiod" .. k, redraw = "periods" },
   }
 end
@@ -312,7 +295,7 @@ end
 local connect_actions = {}
 for _, b in ipairs(ui.connect_card.buttons) do
   connect_actions[b.id] = {
-    click = from_mouse(ui.connect_runs[b.id]),
+    click = ui.connect_runs[b.id],
     hover = { id = "sbconnect_" .. b.id, redraw = "connect" },
   }
 end
@@ -366,7 +349,8 @@ local function later(fn)
   end
 end
 
--- the hints, two to a line; `back` has no button (a click already hands focus back)
+-- the hints, two to a line
+local back -- defined below, with the other window helpers
 -- stylua: ignore
 local HINTS = {
   { icon = "symbol",  key = "j k", label = "symbol",  run = function() ui.cycle(1) end, data = true },
@@ -377,20 +361,18 @@ local HINTS = {
   { icon = "connect", key = "c",   label = "connect", run = later(function() require("ticker").connect() end), keyless = true },
   { icon = "refresh", key = "R",   label = "refresh", run = function() store.refresh_now() end, data = true },
   { icon = "close",   key = "q",   label = "close",   run = later(function() M.close() end) },
-  { icon = "back",    key = "Esc", label = "back" },
+  { icon = "back",    key = "Esc", label = "back",    run = later(function() back() end) },
 }
 local hint_actions = {}
 for _, h in ipairs(HINTS) do
   if h.run then
-    -- the board opens focused; every other button hands focus back to your code
-    local click = h.label == "board" and h.run or from_mouse(h.run)
-    hint_actions[h.label] = { click = click, hover = { id = "sbhint_" .. h.label, redraw = "foot" } }
+    hint_actions[h.label] = { click = h.run, hover = { id = "sbhint_" .. h.label, redraw = "foot" } }
   end
 end
 local help_action = {
-  click = from_mouse(function()
+  click = function()
     require("ticker.ui.hints").toggle()
-  end),
+  end,
   hover = { id = "sbhelp", redraw = "foot" },
 }
 
@@ -511,6 +493,14 @@ local function code_win(win)
   return win and win ~= SB.win and api.nvim_win_is_valid(win) and api.nvim_win_get_config(win).relative == ""
 end
 
+-- The tab's windows that aren't floating: popups (notifications, a key screencaster) don't count as a
+-- window the editor can be left with.
+local function layout_wins(tab)
+  return vim.tbl_filter(function(win)
+    return api.nvim_win_get_config(win).relative == ""
+  end, api.nvim_tabpage_list_wins(tab))
+end
+
 -- The code window you came from, kept across a trip to the board: once the board closes, Neovim's previous
 -- window is the sidebar itself, so `wincmd p` would go nowhere.
 local function note_origin()
@@ -521,7 +511,7 @@ local function note_origin()
 end
 
 -- back to your code: the window you came from, or else another code window in this tab
-local function back()
+function back()
   if code_win(SB.from) and api.nvim_win_get_tabpage(SB.from) == api.nvim_get_current_tabpage() then
     return api.nvim_set_current_win(SB.from)
   end
@@ -534,7 +524,7 @@ end
 
 local function cleanup()
   cursor.show "sidebar"
-  SB.focused, SB.passing, SB.from = nil, nil, nil
+  SB.focused, SB.from = nil, nil
   store.unsubscribe "sidebar"
   chart.release "side"
   if SB.key_ns then
@@ -649,10 +639,8 @@ local function autocmds()
     group = group,
     buffer = SB.buf,
     callback = function()
-      if not SB.passing then
-        note_origin()
-        set_focus(true)
-      end
+      note_origin()
+      set_focus(true)
     end,
   })
   api.nvim_create_autocmd("BufLeave", {
@@ -692,13 +680,7 @@ local function autocmds()
       then
         return
       end
-      local others = 0
-      for _, win in ipairs(api.nvim_tabpage_list_wins(0)) do
-        if win ~= SB.win and api.nvim_win_get_config(win).relative == "" then
-          others = others + 1
-        end
-      end
-      if others <= 1 then
+      if #layout_wins(0) <= 2 then -- the sidebar and the window you're quitting
         pcall(api.nvim_win_close, SB.win, true)
       end
     end,
@@ -766,7 +748,7 @@ end
 
 function M.close()
   if valid() then
-    if #api.nvim_tabpage_list_wins(0) == 1 then
+    if #layout_wins(api.nvim_win_get_tabpage(SB.win)) == 1 then
       -- never close the last window: give the editor an empty one first
       api.nvim_open_win(api.nvim_create_buf(true, false), true, { split = "left", win = SB.win })
     end

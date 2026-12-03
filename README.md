@@ -9,7 +9,7 @@ A market board and sidebar for Neovim, built with [Volt](https://github.com/nvzo
 </p>
 
 - **Board:** a centred float with one symbol's chart, a period slider (1D to 5Y), key stats and a grid of cards.
-- **Sidebar:** a split beside your code with the watchlist as rows and the selected symbol's chart below. It never takes focus by itself, and mouse clicks hand focus back to your code.
+- **Sidebar:** a split beside your code with the watchlist as rows and the selected symbol's chart below. Opening it keeps you in your code; click it (or `<C-w>l`) to use its keys, and `Esc` goes back.
 - **Live stocks and crypto:** stocks come from [Alpaca](https://alpaca.markets) with your own free API key; crypto needs no key. Switch between them with `m` or the tabs above the watchlist, where an accent bar marks the one shown.
 - **Charts in any terminal:** charts, sparklines and large digits made of text blocks work everywhere.
 - **Pixel charts** on top, in terminals that speak the Kitty graphics protocol (Kitty, Ghostty): an anti-aliased curve over a gradient, drawn in Lua, with a dotted crosshair and a dot that follows the line. Each card and sidebar row gets a small chart of the day, green above the previous close and red below, and the price is set in JetBrains Mono Light, two rows tall.
@@ -72,7 +72,7 @@ Nothing runs until you open a view: no timers and no network.
 
 Keys in the board: `1`–`6` or `H` / `L` pick the period, `h` / `l` move the crosshair, `Tab` / `S-Tab` change symbol, `m` switches between stocks and crypto, `s` toggles the sidebar, `c` connects, `o` opens Alpaca's site for a key (on Stocks without one), `R` refreshes, `q` closes, and `?` shows or hides these hints.
 
-Keys in the sidebar (after `<C-w>l`; the selected row brightens while the sidebar has focus): `j` / `k` change symbol, `1`–`6` pick the period, `h` / `l` move the crosshair, `m` switches between stocks and crypto, `Enter` opens the board, `q` closes, `Esc` goes back to your code, `?` shows the hints.
+Keys in the sidebar (after a click or `<C-w>l`; the selected row brightens while the sidebar has focus): `j` / `k` change symbol, `1`–`6` pick the period, `h` / `l` move the crosshair, `m` switches between stocks and crypto, `Enter` opens the board, `q` closes, `Esc` goes back to your code, `?` shows the hints.
 
 The key hints stay out of the way until you want them: press `?` or click the help button in the bottom-right corner. Each hint is also a button. The mouse works everywhere: hover the chart to inspect it, click cards, rows, periods and the Stocks / Crypto tabs.
 

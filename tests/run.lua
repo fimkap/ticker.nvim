@@ -723,17 +723,41 @@ api.nvim_feedkeys(vim.keycode "<Esc>", "x", false)
 eq("Esc goes back to your code after a trip to the board", api.nvim_get_current_win(), code_win)
 eq("your cursor is back after the sidebar", vim.o.guicursor, guicursor)
 eq("the selected row dims back", selected_bg(), P.selected:lower())
--- a click on a row passes through: Neovim enters the sidebar, Ticker hands focus straight back
+-- a click focuses the sidebar like any window (Volt runs the action, then Neovim moves into the window), so
+-- its keys work next
 selected_row()[3].click()
 api.nvim_set_current_win(S.side.win)
-eq("a click doesn't hide your cursor", vim.o.guicursor, guicursor)
-check("or mark the sidebar focused", not S.side.focused)
-vim.wait(100, function()
-  return api.nvim_get_current_win() == code_win
-end, 10)
-eq("the click hands focus back", api.nvim_get_current_win(), code_win)
+vim.wait(100)
+eq("a click focuses the sidebar", api.nvim_get_current_win(), S.side.win)
+eq("and hides the cursor there", vim.o.guicursor, "a:TickerHiddenCursor")
+check("and brightens the selected row", S.side.focused)
+api.nvim_feedkeys(vim.keycode "<Esc>", "x", false)
+eq("Esc goes back to your code after a click", api.nvim_get_current_win(), code_win)
+eq("with your cursor", vim.o.guicursor, guicursor)
 
-sidebar.close()
+-- closing the sidebar when it's the last window, with a popup open (a notification, a key screencaster):
+-- popups don't count as windows to leave behind
+api.nvim_set_current_win(S.side.win)
+vim.cmd "only"
+local popup = api.nvim_open_win(api.nvim_create_buf(false, true), false, {
+  relative = "editor",
+  row = 0,
+  col = 0,
+  width = 5,
+  height = 1,
+  focusable = false,
+})
+local closed, close_err = pcall(sidebar.close)
+check("the sidebar closes when it's the last window and a popup is open", closed, close_err)
+local layout = vim.tbl_filter(function(win)
+  return api.nvim_win_get_config(win).relative == ""
+end, api.nvim_tabpage_list_wins(0))
+check(
+  "and leaves an editor window in its place",
+  #layout == 1 and layout[1] ~= S.side.win and not api.nvim_win_is_valid(S.side.win or -1),
+  #layout
+)
+api.nvim_win_close(popup, true)
 vim.wait(100)
 check("store stops when nothing is open", not store.running())
 

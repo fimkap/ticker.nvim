@@ -42,14 +42,28 @@ local function side_lines()
   return out
 end
 
+local function click(row, col)
+  api.nvim_input_mouse("left", "press", "", 0, row, col)
+  api.nvim_input_mouse("left", "release", "", 0, row, col)
+end
+
 -- the help button sits at the right end of the source line: icon, space, margin
 local function click_help()
   local pos = api.nvim_win_get_position(S.side.win)
   for line, text in pairs(side_lines()) do
     if text:find("simulated data", 1, true) then
-      local row, col = pos[1] + line, pos[2] + S.side.W - 3
-      api.nvim_input_mouse("left", "press", "", 0, row, col)
-      api.nvim_input_mouse("left", "release", "", 0, row, col)
+      click(pos[1] + line, pos[2] + S.side.W - 3)
+    end
+  end
+end
+
+-- click the hint button with this text, such as "Esc back"
+local function click_hint(label)
+  local pos = api.nvim_win_get_position(S.side.win)
+  for line, text in pairs(side_lines()) do
+    local at = text:find(label, 1, true)
+    if at then
+      click(pos[1] + line, pos[2] + vim.fn.strdisplaywidth(text:sub(1, at - 1)))
     end
   end
 end
@@ -64,28 +78,14 @@ local steps = {
   end,
   function()
     check("hovering a row marks it", vim.g.nvmark_hovered == "sbrow_QQQ", vim.g.nvmark_hovered)
-    -- a click passes through the sidebar: it must not hide your cursor or mark the sidebar focused, even briefly
-    S.cursor_changes, S.focus_seen = 0, false
-    api.nvim_create_autocmd("OptionSet", {
-      pattern = "guicursor",
-      callback = function()
-        S.cursor_changes = S.cursor_changes + 1
-      end,
-    })
-    api.nvim_create_autocmd("BufEnter", {
-      buffer = S.side.buf,
-      callback = function() -- runs after the sidebar's own BufEnter, which was set up first
-        S.focus_seen = S.focus_seen or S.side.focused == true
-      end,
-    })
-    api.nvim_input_mouse("left", "press", "", 0, S.qqq[1], S.qqq[2])
-    api.nvim_input_mouse("left", "release", "", 0, S.qqq[1], S.qqq[2])
+    click(S.qqq[1], S.qqq[2])
   end,
   function()
     check("clicking a row selects it", S.sym == "QQQ", S.sym)
-    check("focus goes back to the code window", api.nvim_get_current_win() == main, api.nvim_get_current_win())
-    check("the click leaves your cursor alone", S.cursor_changes == 0, S.cursor_changes)
-    check("and never marks the sidebar focused", not S.focus_seen and not S.side.focused)
+    check("and focuses the sidebar, like any window", api.nvim_get_current_win() == S.side.win)
+    check("which hides the cursor and brightens the row", vim.o.guicursor == "a:TickerHiddenCursor" and S.side.focused)
+    api.nvim_feedkeys(vim.keycode "<Esc>", "xt", false)
+    check("Esc goes back to the code window", api.nvim_get_current_win() == main, api.nvim_get_current_win())
     -- move away: the hover highlight clears
     api.nvim_input_mouse("move", "", "", 0, 5, 5)
   end,
@@ -104,8 +104,7 @@ local steps = {
     end
     local slot = math.floor(S.side.cw / 6)
     S.p5 = { pos[1] + buf_line, pos[2] + 1 + 5 * slot + 2 }
-    api.nvim_input_mouse("left", "press", "", 0, S.p5[1], S.p5[2])
-    api.nvim_input_mouse("left", "release", "", 0, S.p5[1], S.p5[2])
+    click(S.p5[1], S.p5[2])
   end,
   function()
     check("clicking a period selects it", S.period == 6, S.period)
@@ -115,7 +114,11 @@ local steps = {
     check("the help button shows the hints", S.hints == true, S.hints)
     local all = table.concat(vim.tbl_values(side_lines()), "\n")
     check("the hints are drawn", all:find("j k symbol", 1, true) ~= nil)
-    check("focus stays in the code window", api.nvim_get_current_win() == main, api.nvim_get_current_win())
+    check("focus is in the sidebar after the clicks", api.nvim_get_current_win() == S.side.win)
+    click_hint "Esc back"
+  end,
+  function()
+    check("the Esc button goes back to your code", api.nvim_get_current_win() == main, api.nvim_get_current_win())
     click_help()
   end,
   function()
@@ -126,10 +129,16 @@ local steps = {
   end,
   function()
     check("j selects the next symbol", S.sym == "NVDA", S.sym)
+    -- back to your code, then into the sidebar with the mouse, and close it from the keyboard
+    api.nvim_feedkeys(vim.keycode "<Esc>", "xt", false)
+    click(S.qqq[1], S.qqq[2])
+  end,
+  function()
+    check("a click from your code focuses the sidebar", api.nvim_get_current_win() == S.side.win)
     api.nvim_feedkeys("q", "xt", false)
   end,
   function()
-    check("q closes the sidebar", not (S.side.win and api.nvim_win_is_valid(S.side.win)))
+    check("q then closes the sidebar", not (S.side.win and api.nvim_win_is_valid(S.side.win)))
     check("feed stops", not store.running())
     finish()
   end,
