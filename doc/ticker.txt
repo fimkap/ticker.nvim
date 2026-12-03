@@ -52,6 +52,9 @@ Sidebar (after <C-w>l) ~
   <Esc>            back to your code
   ?                show or hide the key hints
 
+While the sidebar has focus, its selected row is brighter and the terminal
+cursor is hidden.
+
 Mouse: hover the chart to inspect it; click cards, rows, periods and the
 Stocks / Crypto tabs above the watchlist. The key
 hints are hidden until you press ? or click the help button in the corner;

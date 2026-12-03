@@ -7,6 +7,7 @@ local draw = require "ticker.ui.draw"
 local chart = require "ticker.ui.chart"
 local price = require "ticker.ui.price"
 local ui = require "ticker.ui"
+local cursor = require "ticker.ui.cursor"
 local fmt = require "ticker.format"
 local cfg = require "ticker.config"
 
@@ -491,21 +492,13 @@ local function clear_hover()
   end
 end
 
--- No terminal cursor in the board: it would sit in the first cell as a stray mark. A cursor whose highlight is
--- fully transparent is hidden; your 'guicursor' comes back when you leave the board.
+-- no terminal cursor in the board: it would sit in the first cell as a stray mark
 local function hide_cursor()
-  if not B.guicursor then
-    B.guicursor = vim.o.guicursor
-    api.nvim_set_hl(0, "TickerHiddenCursor", { blend = 100, nocombine = true })
-    vim.o.guicursor = "a:TickerHiddenCursor"
-  end
+  cursor.hide "board"
 end
 
 local function show_cursor()
-  if B.guicursor then
-    vim.o.guicursor = B.guicursor
-    B.guicursor = nil
-  end
+  cursor.show "board"
 end
 
 local function cleanup()
@@ -555,9 +548,7 @@ end
 
 function M.restyle()
   if valid() then
-    if B.guicursor then
-      api.nvim_set_hl(0, "TickerHiddenCursor", { blend = 100, nocombine = true }) -- a theme change clears it
-    end
+    cursor.restyle()
     dim_hl()
     draw.window_hl(B.ns)
     M.redraw()

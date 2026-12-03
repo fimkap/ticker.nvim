@@ -70,7 +70,7 @@ Nothing runs until you open a view: no timers and no network.
 
 Keys in the board: `1`–`6` or `H` / `L` pick the period, `h` / `l` move the crosshair, `Tab` / `S-Tab` change symbol, `m` switches between stocks and crypto, `s` toggles the sidebar, `c` connects, `R` refreshes, `q` closes, and `?` shows or hides these hints.
 
-Keys in the sidebar (after `<C-w>l`): `j` / `k` change symbol, `1`–`6` pick the period, `h` / `l` move the crosshair, `m` switches between stocks and crypto, `Enter` opens the board, `q` closes, `Esc` goes back to your code, `?` shows the hints.
+Keys in the sidebar (after `<C-w>l`; the selected row brightens while the sidebar has focus): `j` / `k` change symbol, `1`–`6` pick the period, `h` / `l` move the crosshair, `m` switches between stocks and crypto, `Enter` opens the board, `q` closes, `Esc` goes back to your code, `?` shows the hints.
 
 The key hints stay out of the way until you want them: press `?` or click the help button in the bottom-right corner. Each hint is also a button. The mouse works everywhere: hover the chart to inspect it, click cards, rows, periods and the Stocks / Crypto tabs.
 

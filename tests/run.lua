@@ -679,7 +679,46 @@ vim.wait(100)
 check("board closes", not (S.board.win and api.nvim_win_is_valid(S.board.win)))
 eq("your cursor is back", vim.o.guicursor, guicursor)
 check("store keeps running for the sidebar", store.running())
-require("ticker.sidebar").close()
+
+-- the sidebar hides the cursor while it has focus, and its selected row brightens instead
+local sidebar = require "ticker.sidebar"
+local code_win = api.nvim_get_current_win()
+local function selected_row()
+  for _, line in ipairs(sidebar.list()) do
+    if line[1][1] == "▎" then
+      return line[1]
+    end
+  end
+end
+local function selected_bg()
+  return ("#%06x"):format(api.nvim_get_hl(0, { name = selected_row()[2] }).bg)
+end
+local P = require("ticker.ui.draw").palette()
+eq("the selected row, sidebar in the background", selected_bg(), P.selected:lower())
+api.nvim_set_current_win(S.side.win)
+eq("no terminal cursor in the sidebar", vim.o.guicursor, "a:TickerHiddenCursor")
+eq("the selected row brightens while the sidebar has focus", selected_bg(), P.selected_focus:lower())
+require("ticker.board").open()
+eq("still hidden in a board opened from the sidebar", vim.o.guicursor, "a:TickerHiddenCursor")
+ticker.close()
+vim.wait(100)
+eq("back in the sidebar, still hidden", api.nvim_get_current_win(), S.side.win)
+eq("the sidebar keeps it hidden", vim.o.guicursor, "a:TickerHiddenCursor")
+api.nvim_feedkeys(vim.keycode "<Esc>", "x", false)
+eq("Esc goes back to your code after a trip to the board", api.nvim_get_current_win(), code_win)
+eq("your cursor is back after the sidebar", vim.o.guicursor, guicursor)
+eq("the selected row dims back", selected_bg(), P.selected:lower())
+-- a click on a row passes through: Neovim enters the sidebar, Ticker hands focus straight back
+selected_row()[3].click()
+api.nvim_set_current_win(S.side.win)
+eq("a click doesn't hide your cursor", vim.o.guicursor, guicursor)
+check("or mark the sidebar focused", not S.side.focused)
+vim.wait(100, function()
+  return api.nvim_get_current_win() == code_win
+end, 10)
+eq("the click hands focus back", api.nvim_get_current_win(), code_win)
+
+sidebar.close()
 vim.wait(100)
 check("store stops when nothing is open", not store.running())
 

@@ -64,12 +64,28 @@ local steps = {
   end,
   function()
     check("hovering a row marks it", vim.g.nvmark_hovered == "sbrow_QQQ", vim.g.nvmark_hovered)
+    -- a click passes through the sidebar: it must not hide your cursor or mark the sidebar focused, even briefly
+    S.cursor_changes, S.focus_seen = 0, false
+    api.nvim_create_autocmd("OptionSet", {
+      pattern = "guicursor",
+      callback = function()
+        S.cursor_changes = S.cursor_changes + 1
+      end,
+    })
+    api.nvim_create_autocmd("BufEnter", {
+      buffer = S.side.buf,
+      callback = function() -- runs after the sidebar's own BufEnter, which was set up first
+        S.focus_seen = S.focus_seen or S.side.focused == true
+      end,
+    })
     api.nvim_input_mouse("left", "press", "", 0, S.qqq[1], S.qqq[2])
     api.nvim_input_mouse("left", "release", "", 0, S.qqq[1], S.qqq[2])
   end,
   function()
     check("clicking a row selects it", S.sym == "QQQ", S.sym)
     check("focus goes back to the code window", api.nvim_get_current_win() == main, api.nvim_get_current_win())
+    check("the click leaves your cursor alone", S.cursor_changes == 0, S.cursor_changes)
+    check("and never marks the sidebar focused", not S.focus_seen and not S.side.focused)
     -- move away: the hover highlight clears
     api.nvim_input_mouse("move", "", "", 0, 5, 5)
   end,

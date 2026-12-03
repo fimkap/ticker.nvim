@@ -8,6 +8,7 @@ local draw = require "ticker.ui.draw"
 local chart = require "ticker.ui.chart"
 local price = require "ticker.ui.price"
 local ui = require "ticker.ui"
+local cursor = require "ticker.ui.cursor"
 local fmt = require "ticker.format"
 local cfg = require "ticker.config"
 
@@ -62,7 +63,9 @@ local function from_mouse(fn)
     local from = api.nvim_get_current_win()
     fn()
     if from ~= SB.win then
+      SB.passing = true -- the click only passes through the sidebar: it doesn't take focus
       vim.schedule(function()
+        SB.passing = nil
         if api.nvim_win_is_valid(from) and api.nvim_get_current_win() == SB.win then
           api.nvim_set_current_win(from)
         end
@@ -121,7 +124,9 @@ local function row(sym, widths)
   local P = draw.palette()
   local info, q = store.info[sym], store.quotes[sym]
   local sel = sym == S.sym
-  local bg = sel and P.selected or vim.g.nvmark_hovered == "sbrow_" .. sym and P.card_hover or P.bg
+  local bg = sel and (SB.focused and P.selected_focus or P.selected)
+    or vim.g.nvmark_hovered == "sbrow_" .. sym and P.card_hover
+    or P.bg
   local act = row_action(sym)
   local d, pct = store.day_change(sym)
   local c = d and (d >= 0 and P.up or P.down) or P.faint
@@ -433,7 +438,50 @@ local function clear_hover()
   end
 end
 
+-- While the sidebar has focus, the terminal cursor is hidden (nothing in the sidebar uses it, so it would sit
+-- in the top-left corner as a stray mark) and the selected row brightens to show where you are instead.
+local function set_focus(on)
+  if on then
+    cursor.hide "sidebar"
+  else
+    cursor.show "sidebar"
+  end
+  if SB.focused ~= on then
+    SB.focused = on
+    if valid() then
+      volt.redraw(SB.buf, { "list" })
+    end
+  end
+end
+
+local function code_win(win)
+  return win and win ~= SB.win and api.nvim_win_is_valid(win) and api.nvim_win_get_config(win).relative == ""
+end
+
+-- The code window you came from, kept across a trip to the board: once the board closes, Neovim's previous
+-- window is the sidebar itself, so `wincmd p` would go nowhere.
+local function note_origin()
+  local prev = vim.fn.win_getid(vim.fn.winnr "#")
+  if code_win(prev) then
+    SB.from = prev
+  end
+end
+
+-- back to your code: the window you came from, or else another code window in this tab
+local function back()
+  if code_win(SB.from) and api.nvim_win_get_tabpage(SB.from) == api.nvim_get_current_tabpage() then
+    return api.nvim_set_current_win(SB.from)
+  end
+  for _, win in ipairs(api.nvim_tabpage_list_wins(0)) do
+    if code_win(win) then
+      return api.nvim_set_current_win(win)
+    end
+  end
+end
+
 local function cleanup()
+  cursor.show "sidebar"
+  SB.focused, SB.passing, SB.from = nil, nil, nil
   store.unsubscribe "sidebar"
   chart.release "side"
   if SB.key_ns then
@@ -470,6 +518,7 @@ end
 
 function M.restyle()
   if valid() then
+    cursor.restyle()
     draw.window_hl(SB.ns)
     M.redraw()
   end
@@ -531,13 +580,30 @@ local function set_keys()
       SB.cursor = nil
       volt.redraw(SB.buf, { "detail", "chart" })
     else
-      vim.cmd "wincmd p"
+      back()
     end
   end)
 end
 
 local function autocmds()
   local group = api.nvim_create_augroup("TickerSidebar", {})
+  api.nvim_create_autocmd("BufEnter", {
+    group = group,
+    buffer = SB.buf,
+    callback = function()
+      if not SB.passing then
+        note_origin()
+        set_focus(true)
+      end
+    end,
+  })
+  api.nvim_create_autocmd("BufLeave", {
+    group = group,
+    buffer = SB.buf,
+    callback = function()
+      set_focus(false)
+    end,
+  })
   api.nvim_create_autocmd("WinClosed", {
     group = group,
     pattern = tostring(SB.win),

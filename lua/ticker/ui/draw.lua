@@ -62,6 +62,7 @@ function M.set_palette()
 
   P.rule = mix(P.faint, P.bg, 45)
   P.selected = mix(P.accent, P.card, 84)
+  P.selected_focus = mix(P.accent, P.card, 70) -- the sidebar's selected row while the sidebar has focus
   hl_cache = {}
   return P
 end
