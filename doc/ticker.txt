@@ -81,7 +81,8 @@ Keys are looked up in this order:
      (or $APCA_API_KEY_ID and $APCA_API_SECRET_KEY)
   2. the macOS Keychain, service "ticker.nvim", accounts "alpaca-key-id" and
      "alpaca-secret"
-  3. stdpath("data")/ticker/credentials.json (mode 600), from :Ticker connect
+  3. stdpath("data")/ticker/credentials.json (mode 600), from :Ticker connect.
+     On Windows, which has no such mode, your profile folder keeps it private.
 
 The price shown is, by default:
   crypto   the midpoint between the best bid and ask. Alpaca's crypto venue

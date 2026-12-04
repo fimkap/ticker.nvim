@@ -211,6 +211,20 @@ if data_home:find("ticker-test", 1, true) then
   keys.reset()
   local c2, _, problem = keys.alpaca()
   check("world-readable file refused", source ~= "credentials file" or (c2 == nil and problem ~= nil), problem)
+  -- Windows has no permission bits: libuv reports every file there as readable by all, as this 0644 file is
+  local real_has = vim.fn.has
+  vim.fn.has = function(feature)
+    if feature == "win32" or feature == "mac" then
+      return feature == "win32" and 1 or 0
+    end
+    return real_has(feature)
+  end
+  keys.reset()
+  local c3, s3, p3 = keys.alpaca()
+  vim.fn.has = real_has
+  eq("on Windows the saved key is read whatever the mode bits say", c3 and c3.id, "ID123")
+  eq("from the credentials file", s3, "credentials file")
+  check("with no problem reported", p3 == nil, p3)
   vim.uv.fs_chmod(path, 384)
   check("forget removes the file", keys.forget_alpaca())
   vim.system = real_keychain

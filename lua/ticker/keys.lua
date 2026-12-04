@@ -1,7 +1,8 @@
 -- Your own API keys. Ticker never ships one. Looked up in this order:
 --   1. environment: TICKER_ALPACA_KEY_ID / TICKER_ALPACA_SECRET (or Alpaca's own APCA_API_KEY_ID / APCA_API_SECRET_KEY)
 --   2. the macOS Keychain: service "ticker.nvim", accounts "alpaca-key-id" and "alpaca-secret"
---   3. stdpath("data")/ticker/credentials.json, written by :Ticker connect, readable only by you (mode 600)
+--   3. stdpath("data")/ticker/credentials.json, written by :Ticker connect, readable only by you (mode 600; on
+--      Windows, through your profile folder)
 -- Values are never printed: health checks and messages only say where a key was found.
 local M = {}
 
@@ -52,8 +53,11 @@ local function from_file()
   if not st then
     return nil
   end
-  -- refuse a file that other users could read (any group or other permission bits)
-  if st.mode % 64 ~= 0 then
+  -- Refuse a file that other users could read (any group or other permission bits). Not on Windows, which has no
+  -- such bits: libuv reports every file there as readable by all, and chmod only sets the read-only flag. There the
+  -- file is private through its folder, in your profile, which by default only you, the system and administrators
+  -- can open.
+  if vim.fn.has "win32" == 0 and st.mode % 64 ~= 0 then
     return nil, nil, path .. " can be read by other users; run: chmod 600 " .. vim.fn.fnameescape(path)
   end
   local f = io.open(path, "r")

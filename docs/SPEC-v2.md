@@ -306,7 +306,7 @@ return {
 - **API keys never enter the config repo.** Your Neovim config is a git repo with a GitHub remote. Keys are looked up in this order:
   1. Environment variables (`TICKER_ALPACA_KEY_ID`, `TICKER_ALPACA_SECRET`).
   2. The macOS Keychain: `security find-generic-password -s ticker-alpaca -w`, run through `vim.system`.
-  3. A file outside the repo, `stdpath("data")/ticker/credentials.json`, which Ticker refuses to read unless its mode is `0600`.
+  3. A file outside the repo, `stdpath("data")/ticker/credentials.json`, which Ticker refuses to read unless its mode is `0600`. Not on Windows, which has no such mode: libuv reports every file there as readable by all, so the check would refuse every saved key. There the file is private through the profile folder it sits in.
 - **Keys never appear in argv.** The command line of a process is visible to other users through `ps`. Headers go to curl through its stdin config (`curl -K -`), not `-H` arguments. No tokens in URLs either, so nothing lands in logs; Finnhub accepts its token as a header too.
 - **Keys never appear in output:** errors and `:checkhealth` say "key present" or "key missing", never the value.
 - **Untrusted text is sanitised.** Symbol names, company names and news headlines come from the network.

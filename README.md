@@ -94,7 +94,7 @@ Ticker looks for a key in this order:
    security add-generic-password -s ticker.nvim -a alpaca-key-id -w
    security add-generic-password -s ticker.nvim -a alpaca-secret -w
    ```
-3. `stdpath("data")/ticker/credentials.json`, which `:Ticker connect` writes. Ticker creates it readable only by you (mode 600) and refuses to read it if others can.
+3. `stdpath("data")/ticker/credentials.json`, which `:Ticker connect` writes. Ticker creates it readable only by you (mode 600) and refuses to read it if others can. Windows has no such permissions, so there the file is kept private by your profile folder, which by default only you and administrators can open.
 
 **Which price you see:** for crypto, the midpoint between the best bid and ask. Alpaca's crypto venue is small, so a coin can go an hour without a trade, but its bid and ask follow the market all the time. For stocks, the last trade. Both are configurable (`price` below). The midpoint falls back to the last trade when there is no usable quote, and stocks always show the last trade outside market hours, so the close stays on screen overnight. Charts are always built from trades.
 
