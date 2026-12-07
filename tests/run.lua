@@ -249,6 +249,84 @@ eq("UI terminal on macOS", kitty.tty_name "ttys005\n", "/dev/ttys005")
 eq("UI terminal on Linux", kitty.tty_name " pts/3", "/dev/pts/3")
 eq("no terminal", kitty.tty_name "??", nil)
 eq("only device names", kitty.tty_name "../etc/passwd", nil)
+
+do
+  -- cell size: Ghostty reports the space left over at the right and bottom as part of the terminal (180×50 cells of
+  -- 16×37 px, with 7 and 30 px to spare); Kitty reports just the grid
+  local function same(name, got, want)
+    check(name, vim.deep_equal(got, want), ("got %s, want %s"):format(vim.inspect(got), vim.inspect(want)))
+  end
+  same("cell size with spare space", { kitty.cell_from_winsize(180, 50, 180 * 16 + 7, 50 * 37 + 30) }, { 16, 37 })
+  same("cell size in Kitty", { kitty.cell_from_winsize(180, 45, 180 * 29, 45 * 58, true) }, { 29, 58 })
+  eq("no cell size from Ghostty's 1×1 px placeholder size", kitty.cell_from_winsize(80, 24, 1, 1), nil)
+  local wrong, inexact = {}, {}
+  for cw = 6, 30, 3 do
+    for ch = 12, 60, 4 do
+      for _, grid in ipairs { { 40, 12 }, { 100, 30 }, { 180, 50 } } do
+        for _, lx in ipairs { 0, cw - 1 } do
+          for _, ly in ipairs { 0, math.floor(ch / 2), ch - 1 } do
+            local cols, rows = grid[1], grid[2]
+            local w, h = kitty.cell_from_winsize(cols, rows, cols * cw + lx, rows * ch + ly)
+            local case = ("%d×%d px in %d×%d, %d/%d spare: %s×%s"):format(cw, ch, cols, rows, lx, ly, w, h)
+            if not (w and w >= cw and h <= ch and w * ch >= h * cw) then
+              wrong[#wrong + 1] = case
+            elseif ch <= rows + 1 and lx < cols and (w ~= cw or h ~= ch) then
+              inexact[#inexact + 1] = case
+            end
+          end
+        end
+      end
+    end
+  end
+  same("cell size never too narrow, too tall, or narrower for its height", wrong, {})
+  same("cell size exact when cells are no taller than there are rows", inexact, {})
+
+  -- whole pixels per cell, also when a big view is scaled down, and never narrower for their height than the cells
+  local images = require "ticker.ui.images"
+  local real_cell_size = kitty.cell_size
+  local function pixels_for(cw, ch, cols, rows)
+    kitty.cell_size = function()
+      return cw, ch
+    end
+    local w, h = images.pixels(cols, rows)
+    kitty.cell_size = real_cell_size
+    return w, h
+  end
+  same("image pixels: the cells' own", { pixels_for(16, 37, 86, 8) }, { 86 * 16, 8 * 37 })
+  local sw, sh = pixels_for(40, 80, 98, 10)
+  check("image pixels: scaled down under the cap", sw <= 2400 and sh < 800, sw .. "×" .. sh)
+  check("image pixels: whole pixels per cell when scaled", sw % 98 == 0 and sh % 10 == 0, sw .. "×" .. sh)
+  check("image pixels: scaled cells keep their width for their height", sw / 98 * 80 >= sh / 10 * 40, sw .. "×" .. sh)
+
+  -- The crosshair strip lined up with the chart under it, as a terminal shows them: each image fitted into its cells
+  -- keeping its proportions, and centred. A chart 86×8 cells, a strip of 3 columns near its left edge.
+  local function seam(cw, ch, W, H)
+    local C, R, c0, n = 86, 8, 5, 3
+    local function fit(iw, ih, bw, bh, x, y)
+      local s = math.min(bw / iw, bh / ih)
+      return (bw - iw * s) / 2 + x * s, (bh - ih * s) / 2 + y * s
+    end
+    local pw, worst = W / C, 0
+    for _, y in ipairs { 0, H } do
+      for _, u in ipairs { 0, n * pw } do
+        local cx, cy = fit(W, H, C * cw, R * ch, (c0 - 1) * pw + u, y)
+        local sx, sy = fit(n * pw, H, n * cw, R * ch, u, y)
+        worst = math.max(worst, math.abs(cx - sx - (c0 - 1) * cw), math.abs(cy - sy))
+      end
+    end
+    return worst
+  end
+  local function seam_in(cw, ch, cols, rows, lx, ly)
+    local w, h = kitty.cell_from_winsize(cols, rows, cols * cw + lx, rows * ch + ly)
+    return seam(cw, ch, pixels_for(w, h, 86, 8))
+  end
+  local plain = seam(16, 37, 86 * (180 * 16 + 7) / 180, 8 * (50 * 37 + 30) / 50)
+  check("a plain division of Ghostty's size misaligns the strip", plain > 4, plain)
+  check("the strip lines up in Ghostty", seam_in(16, 37, 180, 50, 7, 30) < 0.01, seam_in(16, 37, 180, 50, 7, 30))
+  check("and with tall cells and few rows", seam_in(29, 58, 100, 40, 0, 0) < 0.01, seam_in(29, 58, 100, 40, 0, 0))
+  check("and with no spare space", seam_in(16, 37, 180, 50, 0, 0) < 0.01, seam_in(16, 37, 180, 50, 0, 0))
+end
+
 kitty.sent = {}
 local rgba = string.rep("\255\0\0\255", 64 * 64)
 kitty.transmit(kitty.id(1), rgba, 64, 64, 8, 4)

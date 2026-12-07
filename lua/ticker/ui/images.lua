@@ -48,12 +48,18 @@ function M.cells(cols, rows)
   return out
 end
 
--- Pixel size of cols×rows cells: the terminal's resolution, within a sane cap. Kitty fits an image into its cells
--- keeping its proportions, so an image this size fills them exactly.
+-- Pixel size of cols×rows cells: the terminal's resolution, within a sane cap. The terminal fits an image into its
+-- cells keeping its proportions, so an image this size fills them exactly. Each cell gets whole pixels, so a strip
+-- of columns cut from an image is exactly as wide as its cells; a scaled-down cell keeps at least the width for its
+-- height that kitty.cell_size gives, so the terminal still fits it by width (see kitty.cell_from_winsize).
 function M.pixels(cols, rows)
   local cw_px, ch_px = require("ticker.kitty").cell_size()
   local scale = math.min(1, 2400 / (cols * cw_px), 1200 / (rows * ch_px))
-  return math.max(cols, math.floor(cols * cw_px * scale + 0.5)), math.max(rows, math.floor(rows * ch_px * scale + 0.5))
+  if scale >= 1 then
+    return cols * cw_px, rows * ch_px
+  end
+  local pw = math.max(1, math.floor(cw_px * scale))
+  return cols * pw, rows * math.max(1, math.floor(pw * ch_px / cw_px))
 end
 
 -- Forget a view's images (it closed). Their ids are kept for when it opens again.

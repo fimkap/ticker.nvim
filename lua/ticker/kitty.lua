@@ -207,6 +207,32 @@ end
 local cell, tty_path
 M.cell_source = nil -- where the cell size came from: a tty path, or nil when it is a guess
 
+-- One cell's pixel size from a terminal's size in cells and in pixels, or nil if they make no sense.
+-- Terminals draw cells of whole pixels, but not all of them report just the grid: Ghostty includes the space left
+-- over at the right and bottom (less than a cell), so a plain division comes out a fraction too large. The terminal
+-- fits each image into its cells keeping its proportions; an image a little too tall for them is shrunk to their
+-- height and centred, by a margin that grows with its width, so the crosshair strip would no longer line up with
+-- the chart under it. Hence the width is rounded down, never below the true one, and the height is the smallest
+-- whole number the size allows, never above the true one: any error leaves an image a little too wide, which the
+-- terminal fits by its width, scaling and placing the chart and the strip alike. Both are exact unless a cell is
+-- taller than there are rows, or wider than there are columns. Kitty (`exact`) reports just the grid.
+function M.cell_from_winsize(cols, rows, xpixel, ypixel, exact)
+  if exact and xpixel % cols == 0 and ypixel % rows == 0 then
+    return xpixel / cols, ypixel / rows
+  end
+  local w, h = math.floor(xpixel / cols), math.floor(ypixel / (rows + 1)) + 1
+  if w < 1 or h < 1 or h > ypixel / rows then
+    return nil -- e.g. the 1×1 px size Ghostty gives a new terminal until it knows its own
+  end
+  return w, h
+end
+
+-- Kitty itself, rather than another terminal that speaks its protocol
+local function in_kitty()
+  local ui = tui()
+  return vim.env.KITTY_WINDOW_ID ~= nil or ((ui and ui.term_name) or vim.env.TERM or "") == "xterm-kitty"
+end
+
 -- Pixel size of one terminal cell, from TIOCGWINSZ on the UI's terminal. Falls back to a guess of 10×20, which
 -- leaves images soft and slightly letterboxed.
 function M.cell_size()
@@ -237,7 +263,8 @@ function M.cell_size()
       local rc = ffi.C.ioctl(fd, req, ws)
       ffi.C.close(fd)
       if rc == 0 and ws.col > 0 and ws.row > 0 and ws.xpixel > 0 and ws.ypixel > 0 then
-        size = { ws.xpixel / ws.col, ws.ypixel / ws.row }
+        local w, h = M.cell_from_winsize(ws.col, ws.row, ws.xpixel, ws.ypixel, in_kitty())
+        size = w and { w, h }
       end
     end)
     return size
