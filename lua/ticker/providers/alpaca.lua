@@ -135,15 +135,81 @@ function M.new(kind, creds, opts)
   }, P)
 end
 
+function P:headers()
+  return self.creds and { ["APCA-API-KEY-ID"] = self.creds.id, ["APCA-API-SECRET-KEY"] = self.creds.secret } or nil
+end
+
 function P:get(path, params, cb)
   local q = {}
   for k, v in pairs(params) do
     q[#q + 1] = k .. "=" .. http.encode(v)
   end
   table.sort(q)
-  local headers = self.creds and { ["APCA-API-KEY-ID"] = self.creds.id, ["APCA-API-SECRET-KEY"] = self.creds.secret }
-    or nil
-  http.get(BASE .. path .. "?" .. table.concat(q, "&"), headers, cb)
+  http.get(BASE .. path .. "?" .. table.concat(q, "&"), self:headers(), cb)
+end
+
+-- What people call a company, from the legal name Alpaca lists: "MongoDB, Inc. Class A Common Stock" → "MongoDB",
+-- "Taiwan Semiconductor Manufacturing Company Ltd." → "Taiwan Semiconductor Manufacturing". nil for no name.
+-- stylua: ignore
+local SECURITY = { " Class %u%f[%A]", " Common Stock", " Common Share", " Ordinary Share", " American Depositary",
+  " Depositary", " Sponsored ADR", " ADRs?%f[%A]", " ADS%f[%A]", ", Series ", " Series %d" }
+-- stylua: ignore
+local FORM = { "Inc%.?", "Incorporated", "Corp%.?", "Corporation", "Company", "Co%.", "Ltd%.?", "Limited", "plc",
+  "PLC", "PBC", "N%.V%.", "S%.A%.", "AG", "SE", "LLC", "L%.P%." }
+local SMALL = { of = true, ["and"] = true, the = true, ["for"] = true }
+function M.short_name(name)
+  if type(name) ~= "string" then
+    return nil
+  end
+  local s = vim.trim((http.clean(name, 200):gsub("%s+", " ")))
+  s = s:gsub(" %(The%)", ""):gsub("^The ", "") -- "Coca-Cola Company (The)", "The Walt Disney Company"
+  for _, kind in ipairs(SECURITY) do -- the kind of security, and everything after it
+    local at = s:find(kind)
+    if at and at > 1 then
+      s = s:sub(1, at - 1)
+    end
+  end
+  if s:find " " and not s:find "%l" then -- "BERKSHIRE HATHAWAY": words of 4 letters or more, capitalised
+    s = s:gsub("%a[%a&'%-]*", function(w)
+      local l = w:lower()
+      return SMALL[l] and l or #w > 3 and w:sub(1, 1) .. l:sub(2) or w
+    end)
+  end
+  repeat -- then the legal form, possibly several: "… Company Ltd."
+    local before = s
+    for _, form in ipairs(FORM) do
+      s = s:gsub(",? " .. form .. "$", "")
+    end
+    s = s:gsub("[%s,]+$", "")
+  until s == before
+  return s ~= "" and s or nil
+end
+
+-- Alpaca's trading API, which lists the assets: paper keys (PK…) work only on the paper host, live keys (AK…) only
+-- on the other. The host that answers is remembered.
+local TRADING = { paper = "https://paper-api.alpaca.markets", live = "https://api.alpaca.markets" }
+
+-- A stock's listing: cb(nil, { name }) (name nil when Alpaca gives none we can use), cb(nil, false) when Alpaca
+-- doesn't list the symbol, or cb(err).
+function P:asset(sym, cb)
+  local hosts = { self.trading }
+  if not self.trading then
+    local live_key = self.creds and self.creds.id:match "^AK"
+    hosts = live_key and { TRADING.live, TRADING.paper } or { TRADING.paper, TRADING.live }
+  end
+  local function try(i)
+    http.get(hosts[i] .. "/v2/assets/" .. http.encode(sym), self:headers(), function(err, body)
+      if err and err.kind == "auth" and hosts[i + 1] then
+        return try(i + 1)
+      end
+      if err and err.status ~= 404 then
+        return cb(err)
+      end
+      self.trading = hosts[i]
+      cb(nil, not err and { name = M.short_name(body.name) })
+    end)
+  end
+  try(1)
 end
 
 function P:quotes(list, cb)

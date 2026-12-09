@@ -94,6 +94,7 @@ Charts are always built from trades.
 
 Crypto quotes refresh every 5 s while a view is open. Stock quotes refresh
 every 15 s while the market is open and every 30 min while it is closed.
+Each stock Ticker has no name for costs one request a month, for its name.
 Nothing is fetched when no view is open.
 
 ==============================================================================
@@ -119,7 +120,10 @@ CONFIGURATION                                                  *ticker-config*
     sidebar = { width = 34, side = "right" },
   }
 <
-A watchlist entry can be `{ "SPY", name = "S&P 500" }`.
+A watchlist entry can be `{ "SPY", name = "S&P 500" }`. Without a name, a
+stock Ticker doesn't know gets its company's name from Alpaca, shortened
+(MDB shows as MongoDB), looked up once and kept for a month. A symbol Alpaca
+doesn't list says so on its chart and in `:checkhealth ticker`.
 `price = "trade"` sets both kinds at once. `refresh.live` and `refresh.crypto`
 are at least 5 s, `refresh.closed` at least 60 s.
 

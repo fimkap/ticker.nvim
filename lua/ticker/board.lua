@@ -58,12 +58,12 @@ end
 -- The name and symbol; the feed's state on the right.
 function M.header()
   local P = draw.palette()
-  local info = store.info[S.sym]
-  local left = { { info.name, hl(P.text, nil, true) }, { "  " .. info.sym, hl(P.dim) } }
+  local right = draw.status(store, false, { "ticker.board", "header" })
+  local left = draw.name_line(store.info[S.sym], B.w - draw.width(right) - 2, hl(P.text, nil, true), hl(P.dim))
   if store.mode == "locked" then
     left = { { "Stocks", hl(P.text, nil, true) }, { ("  %d in your watchlist"):format(#store.list), hl(P.dim) } }
   end
-  return { spread(left, draw.status(store, false, { "ticker.board", "header" }), B.w), {} }
+  return { spread(left, right, B.w), {} }
 end
 
 ---------------------------------------------------------------- price

@@ -114,6 +114,78 @@ eq("parse adds the midpoint", eth and eth.mid, (1706.89 + 1707.5) / 2)
 eq("parse keeps the trade time", eth and eth.t, time.utc(2026, 12, 1, 12, 0, 0))
 eq("no quote, no midpoint", cq["BTC/USD"] and cq["BTC/USD"].mid, nil)
 
+---------------------------------------------------------------- alpaca names
+
+do
+  -- stylua: ignore
+  local cases = {
+    { "MongoDB, Inc. Class A Common Stock", "MongoDB" },
+    { "NVIDIA Corporation Common Stock", "NVIDIA" },
+    { "Amazon.com, Inc. Common Stock", "Amazon.com" },
+    { "Taiwan Semiconductor Manufacturing Company Ltd.", "Taiwan Semiconductor Manufacturing" },
+    { "Alibaba Group Holding Limited American Depositary Shares each representing eight Ordinary share",
+      "Alibaba Group Holding" },
+    { "Invesco QQQ Trust, Series 1", "Invesco QQQ Trust" },
+    { "Coca-Cola Company (The) Common Stock", "Coca-Cola" },
+    { "The Walt Disney Company Common Stock", "Walt Disney" },
+    { "Berkshire Hathaway Inc. Class B", "Berkshire Hathaway" },
+    { "First Class Inc.", "First Class" },
+    { "SPDR S&P 500 ETF Trust", "SPDR S&P 500 ETF Trust" },
+    { "Anthropic, PBC Class A Common Stock", "Anthropic" },
+    { "Oracle Corp", "Oracle" },
+    { "BERKSHIRE HATHAWAY Class B", "Berkshire Hathaway" },
+    { "BANK OF AMERICA CORP", "Bank of America" },
+    { "NVIDIA", "NVIDIA" },
+    { "", nil },
+  }
+  for _, c in ipairs(cases) do
+    eq("short name: " .. c[1], alpaca.short_name(c[1]), c[2])
+  end
+  eq("no name, no short name", alpaca.short_name(nil), nil)
+  check("no escapes from a name", not alpaca.short_name("Evil\27]0;x\7 Inc."):find("[%c]"))
+
+  -- the asset lookup: which host a key asks, and what each answer means
+  local real_get, hosts, answers, got = http.get, {}, {}, nil
+  http.get = function(url, _, cb)
+    local host = url:match "^https://([^/]+)"
+    hosts[#hosts + 1] = host
+    local a = answers[host]
+    cb(a.err, a.body)
+  end
+  local function ask(p, sym)
+    hosts, got = {}, nil
+    p:asset(sym, function(err, asset)
+      got = { err = err, asset = asset }
+    end)
+    return table.concat(hosts, ",")
+  end
+  local paper, live = "paper-api.alpaca.markets", "api.alpaca.markets"
+
+  answers = { [paper] = { body = { name = "MongoDB, Inc. Class A Common Stock" } } }
+  eq("a paper key asks the paper host", ask(alpaca.new("stocks", { id = "PKTEST", secret = "s" }), "MDB"), paper)
+  eq("and gets the short name", got.asset and got.asset.name, "MongoDB")
+
+  answers = { [live] = { err = { kind = "http", status = 404 } } }
+  eq("a live key asks the live host", ask(alpaca.new("stocks", { id = "AKTEST", secret = "s" }), "ANT"), live)
+  check("an unlisted symbol is an answer, not an error", got.err == nil and got.asset == false, vim.inspect(got))
+
+  local p = alpaca.new("stocks", { id = "OTHER", secret = "s" })
+  answers = {
+    [paper] = { err = { kind = "auth", status = 403 } },
+    [live] = { body = { name = "Oracle Corporation" } },
+  }
+  eq("a rejected key tries the other host", ask(p, "ORCL"), paper .. "," .. live)
+  eq("which answers", got.asset and got.asset.name, "Oracle")
+  eq("and is remembered", ask(p, "ORCL"), live)
+  answers[live] = { err = { kind = "net", msg = "timeout" } }
+  ask(p, "ORCL")
+  eq("other failures are errors", got.err and got.err.kind, "net")
+  answers[live] = { body = { symbol = "XYZ" } }
+  ask(p, "XYZ")
+  check("a listing without a name", got.err == nil and got.asset and got.asset.name == nil, vim.inspect(got))
+  http.get = real_get
+end
+
 ---------------------------------------------------------------- config
 
 local config = require "ticker.config"
@@ -1069,6 +1141,82 @@ do
   })
 
   keys.alpaca, vim.notify, store.market = real_alpaca, real_notify, nil
+end
+
+---------------------------------------------------------------- names from Alpaca
+
+do
+  local keys, names, draw = require "ticker.keys", require "ticker.names", require "ticker.ui.draw"
+  local real_alpaca = keys.alpaca
+  keys.alpaca = function()
+    return { id = "PKTEST", secret = "test" }
+  end
+  names.reset()
+  require("ticker.cache").clear()
+
+  -- a stocks provider that answers at once: no prices, and these listings
+  local asked
+  local listings = { MDB = { name = "MongoDB" }, ANT = false, NEWCO = "fail" }
+  local function fake()
+    local p = store.provider
+    asked = {}
+    p.quotes = function(_, _, cb)
+      cb(nil, {})
+    end
+    p.bars = function(_, _, _, cb)
+      cb(nil, {})
+    end
+    p.asset = function(_, sym, cb)
+      asked[#asked + 1] = sym
+      if listings[sym] == "fail" then
+        return cb { kind = "net", msg = "timeout" }
+      end
+      cb(nil, listings[sym])
+    end
+  end
+
+  ticker.setup { renderer = "blocks", stocks = { "AAPL", "MDB", "ANT", { "PLTR", name = "Palantir" }, "NEWCO" } }
+  store.market = nil
+  store.init(true)
+  eq("a symbol alone at first", store.info.MDB.name, "MDB")
+  fake()
+  store.step()
+  eq("only stocks known by their symbol are looked up, one at a time", table.concat(asked, ","), "MDB,ANT,NEWCO")
+  eq("a listed one gets its name", store.info.MDB.name, "MongoDB")
+  check("an unlisted one is marked", store.missing.ANT and store.info.ANT.name == "ANT")
+  eq("and its chart says so", store.empty_chart("ANT", 1, "ticker.test", true), "Alpaca doesn't list ANT")
+  eq("a failed lookup keeps the symbol", store.info.NEWCO.name, "NEWCO")
+  eq("your own name stays", store.info.PLTR.name, "Palantir")
+  asked = {}
+  store.step()
+  eq("a failed lookup waits before asking again", #asked, 0)
+
+  names.reset() -- read back from disk, as in a new Neovim
+  store.init(true)
+  eq("names are kept on disk", store.info.MDB.name, "MongoDB")
+  check("and so are unlisted symbols", store.missing.ANT)
+  fake()
+  store.step()
+  eq("so only the failed one is asked again", table.concat(asked, ","), "NEWCO")
+
+  -- how the views show a name
+  local function line_text(info, w)
+    local s = ""
+    for _, c in ipairs(draw.name_line(info, w, "N", "S")) do
+      s = s .. c[1]
+    end
+    return s
+  end
+  eq("name and symbol", line_text({ name = "MongoDB", sym = "MDB" }, 30), "MongoDB  MDB")
+  eq("a symbol without a name shows once", line_text({ name = "ANT", sym = "ANT" }, 30), "ANT")
+  local tsmc = "Taiwan Semiconductor"
+  eq("a long name drops the symbol", line_text({ name = tsmc, sym = "TSM" }, 22), tsmc)
+  eq("and is cut to fit", line_text({ name = tsmc .. " Manufacturing", sym = "TSM" }, 12), "Taiwan Semi…")
+  eq("clip leaves what fits", draw.clip("NVIDIA", 6), "NVIDIA")
+
+  keys.alpaca, store.market = real_alpaca, nil
+  ticker.setup { provider = "sim", renderer = "blocks" }
+  store.init(true)
 end
 
 ---------------------------------------------------------------- report

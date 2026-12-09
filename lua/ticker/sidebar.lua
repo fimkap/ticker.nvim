@@ -178,10 +178,7 @@ function M.detail()
   local val = v and (col and v.vals[col] or v.vals[v.n]) or (q and q.price)
 
   -- the name and symbol, like the board; the symbol goes when a long name needs the room
-  local name_line = { pad(), { info.name, hl(P.text, nil, true) } }
-  if strw(info.name) + 2 + strw(info.sym) <= SB.cw then
-    push(name_line, "  " .. info.sym, hl(P.dim))
-  end
+  local name_line = vim.list_extend({ pad() }, draw.name_line(info, SB.cw, hl(P.text, nil, true), hl(P.dim)))
   local lines = {
     {},
     { pad(), { string.rep("─", SB.cw), hl(P.rule) } },

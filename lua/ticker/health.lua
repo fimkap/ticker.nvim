@@ -39,6 +39,20 @@ function M.check()
     h.info "No Alpaca key: live crypto only, which needs none"
     h.info "For stocks: :Ticker connect, or set TICKER_ALPACA_KEY_ID and TICKER_ALPACA_SECRET"
   end
+  if creds and cfg.provider ~= "sim" then
+    -- symbols that Alpaca said it doesn't list, when a view last looked them up
+    local names, missing = require "ticker.names", {}
+    for _, entry in ipairs(cfg.stocks) do
+      local sym = type(entry) == "table" and entry[1] or entry
+      local e = type(sym) == "string" and names.get(sym:upper())
+      if e and e.missing then
+        missing[#missing + 1] = sym:upper()
+      end
+    end
+    if #missing > 0 then
+      h.warn("Alpaca doesn't list " .. table.concat(missing, ", "), { "Check these symbols in your stocks list" })
+    end
+  end
   if cfg.provider ~= "sim" then
     for _, kind in ipairs(creds and { "stocks", "crypto" } or { "crypto" }) do
       local price = cfg.price[kind] == "mid" and "bid/ask midpoint" or "last trade"

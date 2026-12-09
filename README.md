@@ -98,7 +98,7 @@ Ticker looks for a key in this order:
 
 **Which price you see:** for crypto, the midpoint between the best bid and ask. Alpaca's crypto venue is small, so a coin can go an hour without a trade, but its bid and ask follow the market all the time. For stocks, the last trade. Both are configurable (`price` below). The midpoint falls back to the last trade when there is no usable quote, and stocks always show the last trade outside market hours, so the close stays on screen overnight. Charts are always built from trades.
 
-**How often it fetches:** crypto quotes every 5 seconds while a view is open; stock quotes every 15 seconds while the market is open and every 30 minutes while it is closed; nothing when no view is open. The watchlist costs one request per update and the day's charts one request every 5 minutes. Rate limits back off up to 5 minutes, and the header turns amber with the time of the last good update.
+**How often it fetches:** crypto quotes every 5 seconds while a view is open; stock quotes every 15 seconds while the market is open and every 30 minutes while it is closed; nothing when no view is open. The watchlist costs one request per update, the day's charts one request every 5 minutes, and each stock Ticker has no name for one request a month. Rate limits back off up to 5 minutes, and the header turns amber with the time of the last good update.
 
 **What the free feed means:** IEX is one exchange, so prices can differ from the consolidated price by a few cents, and the volume shown is IEX's share only (labelled `VOLUME · IEX`). Index values aren't in the free tier, so the default watchlist uses the SPY and QQQ funds for the S&P 500 and Nasdaq 100.
 
@@ -125,7 +125,7 @@ require("ticker").setup {
 }
 ```
 
-A watchlist entry can carry a display name: `{ "SPY", name = "S&P 500" }`.
+A watchlist entry can carry a display name: `{ "SPY", name = "S&P 500" }`. Without one, a stock Ticker doesn't know by name gets its company's name from Alpaca, shortened to what people call it (MDB shows as MongoDB). It is looked up once and kept for a month. A symbol Alpaca doesn't list says so on its chart and in `:checkhealth ticker`.
 
 **Colours:** Ticker draws with your colour scheme's green, red and blue (with NvChad, the base46 theme's). On a pastel theme, rises and falls can look washed out; set your own:
 

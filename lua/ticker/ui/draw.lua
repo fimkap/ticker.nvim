@@ -107,6 +107,27 @@ end
 
 M.strw = api.nvim_strwidth
 
+-- `s` in at most `w` columns, ending in "…" when it had to be cut
+function M.clip(s, w)
+  if M.strw(s) <= w then
+    return s
+  end
+  local n = vim.fn.strchars(s)
+  while n > 0 and M.strw(vim.fn.strcharpart(s, 0, n)) > w - 1 do
+    n = n - 1
+  end
+  return w >= 1 and vim.fn.strcharpart(s, 0, n) .. "…" or ""
+end
+
+-- A symbol's name, bold, then its symbol when there is room and the name isn't just the symbol: within `w` columns.
+function M.name_line(info, w, name_hl, sym_hl)
+  local line = { { M.clip(info.name, w), name_hl } }
+  if info.name ~= info.sym and M.strw(info.name) + 2 + M.strw(info.sym) <= w then
+    line[2] = { "  " .. info.sym, sym_hl }
+  end
+  return line
+end
+
 function M.blank(n, bg)
   return { string.rep(" ", math.max(0, n)), M.hl(nil, bg) }
 end

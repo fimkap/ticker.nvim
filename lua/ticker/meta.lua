@@ -47,6 +47,7 @@ function M.info(sym, override)
     name = text(o.name) or k.name or base or sym,
     info = text(o.info) or k.info or (quote and ("Crypto · " .. sym .. " · 24/7")) or "",
     kind = base and "crypto" or "stock",
+    lookup = not (base or text(o.name) or k.name) or nil, -- a stock known only by its symbol: ask Alpaca its name
   }
 end
 

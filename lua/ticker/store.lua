@@ -24,7 +24,8 @@ M.mode = nil
 M.market = nil -- the market you switched to ("stocks" | "crypto"); nil until you switch, then config.market
 M.provider = nil
 M.list = {} -- symbols in watchlist order
-M.info = {} -- sym -> { sym, label, name, info, kind }
+M.info = {} -- sym -> { sym, label, name, info, kind, lookup }
+M.missing = {} -- sym -> true: Alpaca doesn't list it
 M.quotes = {} -- sym -> { price, t, open, high, low, volume, prev_close, day_t }
 M.bars = {} -- sym -> period key -> { t = {}, c = {}, step, fetched, session? }
 M.flash = {} -- sym -> "up" | "down" for a moment after a price moves
@@ -39,6 +40,7 @@ local backoff, next_try = 0, 0
 local wanted
 local views = {}
 local last_save = 0
+local names_next, names_run = 0, nil
 
 local function notify(what)
   views = {}
@@ -111,6 +113,59 @@ local function load_cache()
   end
 end
 
+---------------------------------------------------------------- names
+
+-- Show what Alpaca said about `sym` (an entry from ticker.names).
+local function apply_name(sym, e)
+  local info = M.info[sym]
+  if not (info and e) then
+    return
+  end
+  M.missing[sym] = e.missing
+  info.name = e.name or info.name
+end
+
+-- Ask Alpaca the names of the stocks known only by their symbols, one at a time; each shows as it arrives.
+local function fetch_names()
+  local names = require "ticker.names"
+  local todo = {}
+  for _, sym in ipairs(M.list) do
+    if M.info[sym].lookup and not names.get(sym) then
+      todo[#todo + 1] = sym
+    end
+  end
+  if #todo == 0 then
+    names_next = math.huge -- until the watchlist is built again
+    return
+  end
+  local run, i = {}, 0
+  names_run = run
+  local function nxt()
+    i = i + 1
+    if names_run ~= run then
+      return -- the watchlist was built again
+    elseif not todo[i] then
+      names_run = nil
+      return
+    end
+    local sym = todo[i]
+    M.provider:asset(sym, function(err, asset)
+      if names_run ~= run then
+        return
+      end
+      if err then
+        -- the names wait; the prices don't depend on them
+        names_run, names_next = nil, os.time() + (err.kind == "auth" and 86400 or 600)
+        return
+      end
+      apply_name(sym, names.put(sym, asset))
+      notify { names = true }
+      nxt()
+    end)
+  end
+  nxt()
+end
+
 ---------------------------------------------------------------- setup
 
 -- Pick the mode and build the watchlist. Returns true when anything changed.
@@ -162,10 +217,19 @@ function M.init(force)
     M.list, M.info = { sym }, { [sym] = meta.info(sym) }
   end
 
-  M.quotes, M.bars, M.flash = {}, {}, {}
+  M.quotes, M.bars, M.flash, M.missing = {}, {}, {}, {}
   M.status = { state = mode == "locked" and "locked" or "loading" }
   inflight, last_quotes, backoff, next_try, views = {}, 0, 0, 0, {}
+  names_next, names_run = 0, nil
   load_cache()
+  if mode == "stocks" then
+    local names = require "ticker.names"
+    for _, sym in ipairs(M.list) do
+      if M.info[sym].lookup then
+        apply_name(sym, names.get(sym))
+      end
+    end
+  end
   return true
 end
 
@@ -393,6 +457,10 @@ function M.step()
   if wanted and M.info[wanted.sym] and wanted.pkey ~= "1D" and due(wanted.sym, wanted.pkey) then
     fetch_bars({ wanted.sym }, wanted.pkey)
   end
+
+  if M.mode == "stocks" and M.provider.asset and not names_run and now >= names_next then
+    fetch_names()
+  end
 end
 
 ---------------------------------------------------------------- subscriptions
@@ -550,6 +618,8 @@ function M.empty_chart(sym, pi, view, long)
   local st = M.status.state
   if st == "auth" then
     return long and "Alpaca rejected the key" or "Key rejected"
+  elseif M.missing[sym] then
+    return long and ("Alpaca doesn't list " .. sym) or "Not on Alpaca"
   elseif not M.loading(sym, pi) then
     return "No trades in this period"
   elseif st == "stale" then
