@@ -25,6 +25,9 @@ local NERD = {
   refresh = 0xF0450, -- md-refresh
   close   = 0xF0156, -- md-close
   back    = 0xF12B7, -- md-keyboard_esc
+  alert   = 0xF009C, -- md-bell_outline
+  reached = 0xF009E, -- md-bell_ring
+  list    = 0xF0279, -- md-format_list_bulleted
 }
 
 local function utf8(cp)

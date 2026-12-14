@@ -14,6 +14,7 @@ A market board and sidebar for Neovim, built with [Volt](https://github.com/nvzo
 - **Charts in any terminal:** charts, sparklines and large digits made of text blocks work everywhere.
 - **Pixel charts** on top, in terminals that speak the Kitty graphics protocol (Kitty, Ghostty): an anti-aliased curve over a gradient, drawn in Lua, with a dotted crosshair and a dot that follows the line. Each card and sidebar row gets a small chart of the day, green above the previous close and red below, and the price is set in JetBrains Mono Light, two rows tall.
 - **Quiet by default:** key hints appear only when you ask for them, with Nerd Font icons.
+- **Price alerts:** press `a` on a symbol and type a price. A popup tells you when it is reached, wherever you are in Neovim.
 - **Theme-aware:** colours come from your base46 theme (NvChad) or your highlight groups, and follow theme changes.
 
 ## Screenshots
@@ -46,6 +47,7 @@ With [lazy.nvim](https://github.com/folke/lazy.nvim):
 {
   "fimkap/ticker.nvim",
   dependencies = { "nvzone/volt" },
+  event = "VeryLazy", -- checks your price alerts from startup; leave it out if you don't use them
   cmd = "Ticker",
   keys = {
     { "<leader>tk", function() require("ticker").toggle() end, desc = "Ticker board" },
@@ -55,7 +57,7 @@ With [lazy.nvim](https://github.com/folke/lazy.nvim):
 }
 ```
 
-Nothing runs until you open a view: no timers and no network.
+Nothing runs until you open a view or set a price alert: no timers and no network.
 
 ## Use
 
@@ -67,14 +69,35 @@ Nothing runs until you open a view: no timers and no network.
 | `:Ticker crypto` | Show crypto (no key needed) |
 | `:Ticker connect` | Enter your Alpaca key for live stocks |
 | `:Ticker disconnect` | Remove the saved key and go back to crypto |
+| `:Ticker alert NVDA 190` | Tell you when NVDA reaches 190. Without a price it asks for one; without a symbol too, it uses the selected one |
+| `:Ticker alerts` | List your price alerts; choosing one removes it |
 | `:Ticker refresh` | Fetch everything now |
 | `:checkhealth ticker` | Where the key was found, the feed's state, and which chart renderer is active |
 
-Keys in the board: `1`–`6` or `H` / `L` pick the period, `h` / `l` move the crosshair, `Tab` / `S-Tab` change symbol, `m` switches between stocks and crypto, `s` toggles the sidebar, `c` connects, `o` opens Alpaca's site for a key (on Stocks without one), `R` refreshes, `q` closes, and `?` shows or hides these hints.
+Keys in the board: `1`–`6` or `H` / `L` pick the period, `h` / `l` move the crosshair, `Tab` / `S-Tab` change symbol, `m` switches between stocks and crypto, `a` sets a price alert, `A` lists them, `s` toggles the sidebar, `c` connects, `o` opens Alpaca's site for a key (on Stocks without one), `R` refreshes, `q` closes, and `?` shows or hides these hints.
 
-Keys in the sidebar (after a click or `<C-w>l`; the selected row brightens while the sidebar has focus): `j` / `k` change symbol, `1`–`6` pick the period, `h` / `l` move the crosshair, `m` switches between stocks and crypto, `Enter` opens the board, `q` closes, `Esc` goes back to your code, `?` shows the hints.
+Keys in the sidebar (after a click or `<C-w>l`; the selected row brightens while the sidebar has focus): `j` / `k` change symbol, `1`–`6` pick the period, `h` / `l` move the crosshair, `a` sets a price alert, `A` lists them, `m` switches between stocks and crypto, `Enter` opens the board, `q` closes, `Esc` goes back to your code, `?` shows the hints.
 
 The key hints stay out of the way until you want them: press `?` or click the help button in the bottom-right corner. Each hint is also a button. The mouse works everywhere: hover the chart to inspect it, click cards, rows, periods and the Stocks / Crypto tabs.
+
+## Price alerts
+
+Press `a` on the selected symbol, in the board or the sidebar, and type a price (`190`) or a change from the price now (`+5%`, `-3%`). With the crosshair on the chart, the prompt starts with the price there. Or use `:Ticker alert NVDA 190`, which needs no open view and also works for symbols that aren't on your watchlist; `btc` is enough for `BTC/USD`.
+
+An alert above the current price waits for a rise, one below it for a fall. While it waits, its symbol carries a bell and the chart a dashed line at its price. (Alerts too close together for a line each share one, marked `+1`.) When the price is reached:
+
+- A popup appears in the top-right corner for 10 seconds, wherever you are in Neovim: `NVDA rose to 190.12`. It never takes your cursor. Click it to open the board on that symbol, or right-click to close it (Neovim 0.11 or newer). If this Neovim is in the background, the popup waits until you come back to it.
+- The same text goes to the bottom line and `:messages`. With a notification plugin that replaces `vim.notify`, such as nvim-notify or noice, the alert shows there, in place of Ticker's popup.
+- The symbol's bell rings (it turns bright) until you select the symbol and move on, in case you missed the popup.
+- The alert is done. Each one fires once.
+
+`A` or `:Ticker alerts` lists the waiting ones; choose one to remove it.
+
+**How they are checked:** every 15 seconds for stocks and 5 for crypto (`refresh`), with one request for the symbols that have alerts, whether a view is open or not. With no alerts, nothing runs. For stocks, a price that touched the target between two checks counts too, from the last minute's high and low. Crypto alerts follow the price shown, the bid/ask midpoint.
+
+**When they aren't:** stocks wait for market hours, and nothing is checked while Neovim is closed. The next time it starts, Ticker tells you if a price is already past your target. With lazy.nvim this needs `event = "VeryLazy"`; without it, checking starts when you first use Ticker.
+
+Alerts are kept in `stdpath("state")/ticker/alerts.json` and shared by every Neovim you have open; only one of them shows the popup. They depend on your connection and a free price feed, so don't rely on them to protect a trade.
 
 ## Data and your key
 
@@ -98,7 +121,7 @@ Ticker looks for a key in this order:
 
 **Which price you see:** for crypto, the midpoint between the best bid and ask. Alpaca's crypto venue is small, so a coin can go an hour without a trade, but its bid and ask follow the market all the time. For stocks, the last trade. Both are configurable (`price` below). The midpoint falls back to the last trade when there is no usable quote, and stocks always show the last trade outside market hours, so the close stays on screen overnight. Charts are always built from trades.
 
-**How often it fetches:** crypto quotes every 5 seconds while a view is open; stock quotes every 15 seconds while the market is open and every 30 minutes while it is closed; nothing when no view is open. The watchlist costs one request per update, the day's charts one request every 5 minutes, and each stock Ticker has no name for one request a month. Rate limits back off up to 5 minutes, and the header turns amber with the time of the last good update.
+**How often it fetches:** crypto quotes every 5 seconds while a view is open; stock quotes every 15 seconds while the market is open and every 30 minutes while it is closed; nothing when no view is open, except the symbols with [price alerts](#price-alerts). The watchlist costs one request per update, the day's charts one request every 5 minutes, and each stock Ticker has no name for one request a month. Rate limits back off up to 5 minutes, and the header turns amber with the time of the last good update.
 
 **What the free feed means:** IEX is one exchange, so prices can differ from the consolidated price by a few cents, and the volume shown is IEX's share only (labelled `VOLUME · IEX`). Index values aren't in the free tier, so the default watchlist uses the SPY and QQQ funds for the S&P 500 and Nasdaq 100.
 

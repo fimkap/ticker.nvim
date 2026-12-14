@@ -4,6 +4,7 @@
 --   :Ticker stocks     show stocks (with your key)
 --   :Ticker crypto     show crypto (no key needed)
 --   :Ticker connect    use your own Alpaca key for live stocks
+--   :Ticker alert NVDA 190   tell you when a price is reached; :Ticker alerts lists them
 local M = {}
 
 function M.setup(opts)
@@ -13,6 +14,8 @@ function M.setup(opts)
   local store = require "ticker.store"
   if store.running() then
     store.reload()
+  elseif package.loaded["ticker.alerts"] then
+    require("ticker.alerts").retry()
   end
 end
 
@@ -131,6 +134,12 @@ local commands = {
   crypto = function()
     M.market "crypto"
   end,
+  alert = function(args)
+    require("ticker.ui.alerts").command(args)
+  end,
+  alerts = function()
+    require("ticker.ui.alerts").list()
+  end,
 }
 
 function M.command(args)
@@ -139,13 +148,21 @@ function M.command(args)
   if not fn then
     return vim.notify("ticker: unknown subcommand " .. name, vim.log.levels.ERROR)
   end
-  fn()
+  fn(vim.list_slice(args, 2))
 end
 
-function M.complete(lead)
+-- The subcommands, or after `:Ticker alert` the watchlists' symbols.
+function M.complete(lead, line)
+  local words = vim.tbl_keys(commands)
+  local before = line and line:match "^.-Ticker%s+(.*)$"
+  if before and before:find "%s" then
+    words = before:match "^alert%s+%S*$" and require("ticker.ui.alerts").symbols() or {}
+    lead = lead:upper()
+  end
+  table.sort(words)
   return vim.tbl_filter(function(c)
     return c:find(lead, 1, true) == 1
-  end, vim.tbl_keys(commands))
+  end, words)
 end
 
 return M

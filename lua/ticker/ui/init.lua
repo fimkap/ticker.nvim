@@ -133,10 +133,35 @@ function M.select(sym)
   if not store.info[sym] then
     return
   end
+  require("ticker.alerts").seen(S.sym) -- you have looked at the one you leave; picking it again clears it too
   S.sym = sym
   S.board.cursor, S.side.cursor = nil, nil
   store.want(S.sym, S.period)
   M.redraw()
+end
+
+-- Open the board on `sym` of `market` (the one shown when nil), from a popup. An open board stays and switches.
+function M.show(sym, market)
+  local board = S.board.win
+  local open = board and vim.api.nvim_win_is_valid(board)
+  if sym and S.sym ~= sym then
+    require("ticker.alerts").seen(S.sym)
+    S.sym = sym
+    S.board.cursor, S.side.cursor = nil, nil
+  end
+  if market and market ~= "sim" and store.shown_market() ~= market then
+    store.set_market(market) -- an open board is built anew for it, and keeps the symbol chosen above
+  elseif store.running() and store.info[S.sym] then
+    store.want(S.sym, S.period)
+    M.redraw()
+  end
+  if open then
+    if vim.api.nvim_win_is_valid(board) then
+      vim.api.nvim_set_current_win(board)
+    end
+  else
+    require("ticker").open()
+  end
 end
 
 function M.set_period(k)
@@ -183,6 +208,13 @@ function M.change_line(v, col, width)
   return line
 end
 
+-- Ask for an alert on the selected symbol; with a crosshair at column `col` of view `v`, from the price there.
+function M.set_alert(v, col)
+  if S.sym then
+    require("ticker.ui.alerts").ask(S.sym, v and col and col < v.n and v.vals[col] or nil)
+  end
+end
+
 function M.cycle(step)
   for i, sym in ipairs(store.list) do
     if sym == S.sym then
@@ -208,7 +240,7 @@ function M.watch_theme()
       end
       vim.schedule(function()
         require("ticker.ui.draw").set_palette()
-        for _, name in ipairs { "ticker.board", "ticker.sidebar" } do
+        for _, name in ipairs { "ticker.board", "ticker.sidebar", "ticker.ui.popup" } do
           if package.loaded[name] then
             require(name).restyle()
           end

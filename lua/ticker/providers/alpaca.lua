@@ -69,6 +69,9 @@ function M.parse_snapshots(body, list, crypto)
           low = num(day.l),
           volume = num(day.v),
           day_t = time.parse(day.t),
+          min_t = time.parse(minute.t), -- the last minute's bar, for price alerts
+          min_high = num(minute.h),
+          min_low = num(minute.l),
           prev_close = num(prev.c),
         }
       end

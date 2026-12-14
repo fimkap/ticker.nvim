@@ -10,6 +10,7 @@ local chart = require "ticker.ui.chart"
 local price = require "ticker.ui.price"
 local ui = require "ticker.ui"
 local cursor = require "ticker.ui.cursor"
+local alerts = require "ticker.ui.alerts"
 local fmt = require "ticker.format"
 local cfg = require "ticker.config"
 
@@ -123,9 +124,13 @@ local function row(sym, widths)
   local line = {}
   push(line, sel and "▎" or " ", hl(P.accent, bg), act)
   push(line, info.label, hl(sel and P.accent or locked and P.dim or P.text, bg, true), act)
+  local bell, bell_fg = alerts.bell(sym)
+  bell = bell and " " .. bell or "" -- its trailing space is the gap to what follows
+  push(line, bell, hl(bell_fg, bg), act)
   -- right side: [sparkline]  price  change
   local right_w = (widths.spark > 0 and widths.spark + 2 or 0) + widths.price + 2 + 8
-  push(line, string.rep(" ", math.max(1, SB.W - 2 - strw(info.label) - right_w)), hl(nil, bg), act)
+  local gap = SB.W - 2 - strw(info.label) - strw(bell) - right_w
+  push(line, string.rep(" ", math.max(bell == "" and 1 or 0, gap)), hl(nil, bg), act)
   if widths.spark > 0 then
     -- the day's chart: in pixels where the terminal can, else a text sparkline
     local cells, fg = chart.mini("side", sym, widths.spark, 1, false)
@@ -151,15 +156,19 @@ local function row(sym, widths)
 end
 
 function M.list()
-  local price_w, name_w = 1, 1
+  local price_w, name_w, bell_w = 1, 1, 1
   for _, sym in ipairs(store.list) do
     local q = store.quotes[sym]
     price_w = math.max(price_w, strw(q and fmt.price(q.price) or "—"))
-    name_w = math.max(name_w, strw(store.info[sym].label))
+    local label, bell = strw(store.info[sym].label), alerts.bell(sym)
+    name_w = math.max(name_w, label)
+    bell_w = math.max(bell_w, label + (bell and strw(bell) or 0))
   end
   -- a sparkline when the sidebar is wide enough for one of at least 6 columns
   local room = SB.W - 2 - name_w - (price_w + 10) - 3
-  local widths = { price = price_w, spark = room >= 6 and math.min(8, room) or 0 }
+  -- a bell after the longest name takes its room from the sparkline, which may then shrink to 4 columns
+  local spark = math.min(8, math.max(4, room - (bell_w - name_w)))
+  local widths = { price = price_w, spark = room >= 6 and spark or 0 }
   local lines = {}
   for _, sym in ipairs(store.list) do
     lines[#lines + 1] = row(sym, widths)
@@ -177,8 +186,13 @@ function M.detail()
   local col = cross(v)
   local val = v and (col and v.vals[col] or v.vals[v.n]) or (q and q.price)
 
-  -- the name and symbol, like the board; the symbol goes when a long name needs the room
+  -- the name, symbol and alerts, like the board; the symbol goes when a long name needs the room
   local name_line = vim.list_extend({ pad() }, draw.name_line(info, SB.cw, hl(P.text, nil, true), hl(P.dim)))
+  local note = alerts.note(S.sym, SB.W - 1 - draw.width(name_line) - 2)
+  if #note > 0 then
+    name_line[#name_line + 1] = { "  ", hl(nil) }
+    vim.list_extend(name_line, note)
+  end
   local lines = {
     {},
     { pad(), { string.rep("─", SB.cw), hl(P.rule) } },
@@ -232,6 +246,7 @@ function M.chart()
     action = chart_action,
     message = message,
     spinner = spinner,
+    alerts = alerts.prices(S.sym),
   })
   for _, line in ipairs(lines) do
     table.insert(line, 1, pad())
@@ -346,6 +361,11 @@ local function later(fn)
   end
 end
 
+local function set_alert()
+  local v = view()
+  ui.set_alert(v, cross(v))
+end
+
 -- the hints, two to a line
 local back -- defined below, with the other window helpers
 -- stylua: ignore
@@ -353,6 +373,8 @@ local HINTS = {
   { icon = "symbol",  key = "j k", label = "symbol",  run = function() ui.cycle(1) end, data = true },
   { icon = "period",  key = "1-6", label = "period",  run = function() ui.set_period(S.period % #store.periods + 1) end, data = true },
   { icon = "inspect", key = "h l", label = "inspect", run = toggle_inspect, data = true },
+  { icon = "alert",   key = "a",   label = "alert",   run = later(set_alert), data = true },
+  { icon = "list",    key = "A",   label = "alert list", run = later(alerts.list), data = true },
   { icon = "board",   key = "⏎",   label = "board",   run = later(function() require("ticker.board").open() end) },
   { icon = "market",  key = "m",   label = "market",  run = function() store.toggle_market() end, live = true },
   { icon = "connect", key = "c",   label = "connect", run = later(function() require("ticker").connect() end), keyless = true },
@@ -521,6 +543,7 @@ end
 
 local function cleanup()
   cursor.show "sidebar"
+  require("ticker.alerts").seen(S.sym)
   SB.focused, SB.from = nil, nil
   store.unsubscribe "sidebar"
   chart.release "side"
@@ -614,6 +637,8 @@ local function set_keys()
       store.open_signup()
     end
   end)
+  map("a", set_alert)
+  map("A", alerts.list)
   map("m", store.toggle_market)
   map("R", store.refresh_now)
   map("q", M.close)

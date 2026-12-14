@@ -68,6 +68,20 @@ local function click_hint(label)
   end
 end
 
+local popup = require "ticker.ui.popup"
+local function alert(sym)
+  return { sym = sym, market = "sim", price = 100, at = 101, dir = "above", fired = os.time() }
+end
+
+-- a mouse event on the i-th popup's first line
+local popup_at
+local function hit_popup(button, action, i)
+  vim.cmd "redraw" -- a float has no place on the screen until it is drawn
+  local win = popup.windows()[i]
+  popup_at = win and api.nvim_win_get_position(win) or popup_at
+  api.nvim_input_mouse(button, action, "", 0, popup_at[1] + 1, popup_at[2] + 4)
+end
+
 local steps = {
   function()
     check("sidebar open without focus", api.nvim_get_current_win() == main)
@@ -83,7 +97,7 @@ local steps = {
   function()
     check("clicking a row selects it", S.sym == "QQQ", S.sym)
     check("and focuses the sidebar, like any window", api.nvim_get_current_win() == S.side.win)
-    check("which hides the cursor and brightens the row", vim.o.guicursor == "a:TickerHiddenCursor" and S.side.focused)
+    check("which hides the cursor and brightens the row", vim.o.guicursor == require("ticker.ui.cursor").HIDDEN and S.side.focused)
     api.nvim_feedkeys(vim.keycode "<Esc>", "xt", false)
     check("Esc goes back to the code window", api.nvim_get_current_win() == main, api.nvim_get_current_win())
     -- move away: the hover highlight clears
@@ -140,6 +154,48 @@ local steps = {
   function()
     check("q then closes the sidebar", not (S.side.win and api.nvim_win_is_valid(S.side.win)))
     check("feed stops", not store.running())
+    -- an alert's popup, while you type
+    api.nvim_feedkeys("ihello", "n", false)
+    popup.show { alert "AAPL", alert "AMD" }
+  end,
+  function()
+    check("a popup leaves you typing", api.nvim_get_mode().mode == "i" and api.nvim_get_current_win() == main)
+    check("two alerts, two popups", #popup.windows() == 2)
+    hit_popup("move", "", 1)
+  end,
+  function()
+    if vim.fn.has "nvim-0.11" == 1 then -- before, a right click is Neovim's own menu
+      hit_popup("right", "press", 1)
+      hit_popup("right", "release", 1)
+    end
+  end,
+  function()
+    if vim.fn.has "nvim-0.11" == 1 then
+      check("a right click closes only that one", #popup.windows() == 1)
+      check("and you type on, in the same place", api.nvim_get_mode().mode == "i" and api.nvim_get_current_win() == main)
+    end
+    hit_popup("left", "press", #popup.windows())
+    hit_popup("left", "release", #popup.windows())
+  end,
+  function()
+    check("a click closes it", #popup.windows() == (vim.fn.has "nvim-0.11" == 1 and 0 or 1))
+    popup.clear()
+    check("and opens the board on its symbol", S.sym == "AMD" and api.nvim_get_current_win() == S.board.win, S.sym)
+    check("in normal mode, for the board's keys", api.nvim_get_mode().mode == "n", api.nvim_get_mode().mode)
+    check("what you typed is there", api.nvim_buf_get_lines(api.nvim_win_get_buf(main), 0, 1, false)[1] == "hello")
+    popup.show { alert "MSFT" }
+  end,
+  function()
+    hit_popup("left", "press", 1)
+    hit_popup("left", "release", 1)
+  end,
+  function()
+    check("with the board open, it switches", S.sym == "MSFT" and api.nvim_get_current_win() == S.board.win, S.sym)
+    api.nvim_feedkeys("q", "xt", false)
+  end,
+  function()
+    check("the board closes as usual", not (S.board.win and api.nvim_win_is_valid(S.board.win)))
+    check("back to your code", api.nvim_get_current_win() == main)
     finish()
   end,
 }

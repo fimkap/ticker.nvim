@@ -5,6 +5,7 @@ CONTENTS                                                     *ticker-contents*
 
   Commands ............................................ |ticker-commands|
   Keys ................................................ |ticker-keys|
+  Price alerts ........................................ |ticker-alerts|
   Data and keys ....................................... |ticker-data|
   Configuration ....................................... |ticker-config|
   Charts .............................................. |ticker-charts|
@@ -25,6 +26,11 @@ COMMANDS                                                     *ticker-commands*
 :Ticker connect        Enter your Alpaca key. It is checked against Alpaca,
                        then saved readable only by you.
 :Ticker disconnect     Remove the saved key and show crypto.
+:Ticker alert {symbol} {price}
+                       Tell you when the price is reached. Without {price} it
+                       asks for one; without {symbol} too, it uses the symbol
+                       selected in the open view. See |ticker-alerts|.
+:Ticker alerts         List your price alerts. Choosing one removes it.
 :Ticker refresh        Fetch everything now.
 
 Lua: `require("ticker").toggle()`, `.sidebar()`, `.market("crypto")`,
@@ -37,6 +43,8 @@ Board ~
   1-6, H, L        choose the period
   h, l, 0, $       move the crosshair; <Esc> clears it
   <Tab>, <S-Tab>   next or previous symbol (also ] and [)
+  a                set a price alert on the selected symbol
+  A                list your price alerts; choosing one removes it
   m                switch between stocks and crypto
   s                toggle the sidebar
   c                connect your key
@@ -49,6 +57,8 @@ Sidebar (after a click or <C-w>l) ~
   j, k             next or previous symbol
   1-6, H, L        choose the period
   h, l             move the crosshair
+  a                set a price alert on the selected symbol
+  A                list your price alerts; choosing one removes it
   m                switch between stocks and crypto
   <CR>             open the board
   q                close the sidebar
@@ -62,6 +72,40 @@ Mouse: hover the chart to inspect it; click cards, rows, periods and the
 Stocks / Crypto tabs above the watchlist. The key
 hints are hidden until you press ? or click the help button in the corner;
 each hint is then a button too.
+
+==============================================================================
+PRICE ALERTS                                                   *ticker-alerts*
+
+Press a on a symbol and type a price (190) or a change from the price now
+(+5%, -3%). With the crosshair on the chart, the prompt starts with the price
+there. `:Ticker alert NVDA 190` does the same without an open view, for any
+symbol Alpaca has; "btc" is enough for BTC/USD.
+
+An alert above the current price waits for a rise, one below it for a fall.
+While it waits, its symbol carries a bell and the chart a dashed line at its
+price; alerts too close together for a line each share one, marked "+1".
+
+When the price is reached, a popup appears in the top-right corner for 10
+seconds, wherever you are in Neovim (once you are back, if this Neovim is in
+the background). It never takes the cursor. Click it to open the board on that
+symbol; a right click closes it (Neovim 0.11 or newer). The text also goes to
+the bottom line and |:messages|. With a plugin that replaces |vim.notify()|,
+such as nvim-notify or noice, the alert shows there, without Ticker's popup.
+The bell turns bright until you select the symbol and move on. Each alert
+fires once.
+
+Alerts are checked while Neovim runs, whether a view is open or not: every
+`refresh.live` seconds for stocks, in market hours, and every `refresh.crypto`
+seconds for crypto, with one request for the symbols that have alerts. With no
+alerts, nothing runs. For stocks, a price that touched the target between two
+checks counts too. Nothing is checked while Neovim is closed; at the next
+start you hear if a price is already past its target. With lazy.nvim, that
+needs `event = "VeryLazy"` in the plugin's spec; without it, checking starts
+when you first use Ticker.
+
+They are kept in stdpath("state")/ticker/alerts.json and shared by every
+Neovim you have open; only one shows the popup. They depend on your
+connection and a free price feed: don't rely on them to protect a trade.
 
 ==============================================================================
 DATA AND KEYS                                                    *ticker-data*
@@ -95,7 +139,7 @@ Charts are always built from trades.
 Crypto quotes refresh every 5 s while a view is open. Stock quotes refresh
 every 15 s while the market is open and every 30 min while it is closed.
 Each stock Ticker has no name for costs one request a month, for its name.
-Nothing is fetched when no view is open.
+Nothing is fetched when no view is open, except prices for |ticker-alerts|.
 
 ==============================================================================
 CONFIGURATION                                                  *ticker-config*

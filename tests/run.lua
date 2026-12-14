@@ -1,4 +1,6 @@
--- Headless tests: nvim --headless --clean -l tests/run.lua
+-- Headless tests: nvim --headless --clean -c "luafile tests/run.lua" -c "cq!"     (the cq! is for a script error)
+-- Not with -l: there, a larger 'columns' or 'lines' doesn't resize Neovim's screen buffer, so a :redraw draws past its
+-- end and Neovim crashes now and then (seen in 0.12.5).
 -- Set XDG_DATA_HOME and XDG_CACHE_HOME to a temporary folder so tests never touch your real keys or cache
 -- (tests/run.sh does this).
 local env = dofile(vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h") .. "/env.lua")
@@ -484,6 +486,24 @@ local line_up, line_down = pixel(small, 120, 30, 10), pixel(small, 120, 70, 50)
 check("small chart: the line is green above", line_up[2] == 255 and line_up[4] == 255, vim.inspect(line_up))
 check("small chart: the line is red below", line_down[1] == 255 and line_down[4] == 255, vim.inspect(line_down))
 
+-- an alert: a dashed line across the chart, over the fill too
+local marked = raster.area {
+  vals = { 100, 104, 104, 104 },
+  n = 4,
+  cols = 4,
+  bot = 90,
+  top = 110,
+  w = 80,
+  h = 40,
+  color = "#00ff00",
+  rule = "#555555",
+  marks = { 108, 95, 200 },
+  mark = "#ff0000",
+}
+check("an alert's line above the curve", pixel(marked, 80, 4, 4)[1] == 255, vim.inspect(pixel(marked, 80, 4, 4)))
+eq("is dashed", pixel(marked, 80, 14, 4)[4], 0)
+check("one below it crosses the fill", pixel(marked, 80, 44, 30)[1] > 150, vim.inspect(pixel(marked, 80, 44, 30)))
+
 -- the crosshair: a strip of the chart with a dotted line and a ringed dot
 local strip = raster.crosshair {
   src = img,
@@ -557,7 +577,7 @@ vim.wait(3000, function()
 end, 20)
 check("board opens", S.board.win and api.nvim_win_is_valid(S.board.win))
 local full_board_height = api.nvim_win_get_height(S.board.win) -- the locked board must match it
-eq("no terminal cursor in the board", vim.o.guicursor, "a:TickerHiddenCursor")
+eq("no terminal cursor in the board", vim.o.guicursor, require("ticker.ui.cursor").HIDDEN)
 eq("a hidden cursor", api.nvim_get_hl(0, { name = "TickerHiddenCursor" }).blend, 100)
 check("board has 12 cards", #store.list == 12, #store.list)
 check("board chart sized", S.board.H >= 4 and S.board.cw > 40, S.board.H)
@@ -808,7 +828,7 @@ vim.wait(500, function()
 end, 20)
 local foot = table.concat(vim.tbl_values(texts(S.side.buf, S.side.ns)), "\n")
 check("sidebar shows the hints", foot:find("j k symbol", 1, true) and foot:find("Esc back", 1, true), foot)
-eq("sidebar foot grows by the hint rows", api.nvim_buf_line_count(S.side.buf) - side_lines, 5)
+eq("sidebar foot grows by the hint rows", api.nvim_buf_line_count(S.side.buf) - side_lines, 6)
 hints.toggle()
 vim.wait(500, function()
   return api.nvim_buf_line_count(S.side.buf) == side_lines
@@ -875,14 +895,14 @@ end
 local P = require("ticker.ui.draw").palette()
 eq("the selected row, sidebar in the background", selected_bg(), P.selected:lower())
 api.nvim_set_current_win(S.side.win)
-eq("no terminal cursor in the sidebar", vim.o.guicursor, "a:TickerHiddenCursor")
+eq("no terminal cursor in the sidebar", vim.o.guicursor, require("ticker.ui.cursor").HIDDEN)
 eq("the selected row brightens while the sidebar has focus", selected_bg(), P.selected_focus:lower())
 require("ticker.board").open()
-eq("still hidden in a board opened from the sidebar", vim.o.guicursor, "a:TickerHiddenCursor")
+eq("still hidden in a board opened from the sidebar", vim.o.guicursor, require("ticker.ui.cursor").HIDDEN)
 ticker.close()
 vim.wait(100)
 eq("back in the sidebar, still hidden", api.nvim_get_current_win(), S.side.win)
-eq("the sidebar keeps it hidden", vim.o.guicursor, "a:TickerHiddenCursor")
+eq("the sidebar keeps it hidden", vim.o.guicursor, require("ticker.ui.cursor").HIDDEN)
 api.nvim_feedkeys(vim.keycode "<Esc>", "x", false)
 eq("Esc goes back to your code after a trip to the board", api.nvim_get_current_win(), code_win)
 eq("your cursor is back after the sidebar", vim.o.guicursor, guicursor)
@@ -893,7 +913,7 @@ selected_row()[3].click()
 api.nvim_set_current_win(S.side.win)
 vim.wait(100)
 eq("a click focuses the sidebar", api.nvim_get_current_win(), S.side.win)
-eq("and hides the cursor there", vim.o.guicursor, "a:TickerHiddenCursor")
+eq("and hides the cursor there", vim.o.guicursor, require("ticker.ui.cursor").HIDDEN)
 check("and brightens the selected row", S.side.focused)
 api.nvim_feedkeys(vim.keycode "<Esc>", "x", false)
 eq("Esc goes back to your code after a click", api.nvim_get_current_win(), code_win)
@@ -1219,10 +1239,375 @@ do
   store.init(true)
 end
 
+---------------------------------------------------------------- price alerts
+
+do
+  local alerts, ui_alerts = require "ticker.alerts", require "ticker.ui.alerts"
+  local keys, ui_mod = require "ticker.keys", require "ticker.ui"
+  local real_alpaca, real_session, real_new, real_tell = keys.alpaca, time.session, alpaca.new, alerts.can_tell
+  local notes = {}
+  vim.notify = function(msg)
+    notes[#notes + 1] = msg
+  end
+  local key = { id = "PKTEST", secret = "test" }
+  keys.alpaca = function()
+    return key
+  end
+  local in_hours, front = true, true
+  time.session = function(t)
+    return in_hours and t - 3600 or t + 3600, t + 7200, 2
+  end
+  alerts.can_tell = function()
+    return front
+  end
+
+  -- typed prices
+  -- stylua: ignore
+  for text, want in pairs {
+    ["190"] = 190, [" $1,900.50 "] = 1900.5, ["1900."] = 1900, [".5"] = 0.5, ["190.126"] = 190.13, ["0.06126"] = 0.0613,
+    ["+5%"] = 105, ["-3 %"] = 97, ["−2.5%"] = 97.5, ["59,660"] = 59660,
+  } do
+    eq("price " .. text, alerts.parse(text, 100), want)
+  end
+  for _, text in ipairs { "", "abc", "190,5", "5%", "-100%", "0", "-5", "1e5", "0x10", "1.2.3", "inf" } do
+    eq("not a price: " .. text, alerts.parse(text, 100), nil)
+  end
+
+  -- the background checks, with a fake Alpaca
+  local asked, price, fail = {}, {}, nil
+  alpaca.new = function(kind, creds)
+    return {
+      kind = kind,
+      creds = creds,
+      quotes = function(_, syms, cb)
+        asked[#asked + 1] = kind .. ":" .. table.concat(syms, ",")
+        local out = {}
+        for _, sym in ipairs(syms) do
+          out[sym] = price[sym] and vim.tbl_extend("keep", price[sym], { t = os.time() }) or nil
+        end
+        cb(fail, not fail and out or nil)
+      end,
+    }
+  end
+  ticker.setup { renderer = "blocks" }
+  check("no alerts: nothing runs", not alerts.running() and not vim.uv.fs_stat(alerts.path()))
+
+  local up = alerts.set("NVDA", 190, 184.2)
+  check("above the price, it waits for a rise", up and up.dir == "above" and up.market == "stocks")
+  check("and the checks start", alerts.running())
+  eq("the same one twice", alerts.set("NVDA", 190, 184.2), nil)
+  eq("the price it has now", alerts.set("NVDA", 184.2, 184.2), nil)
+  local down = alerts.set("BTC/USD", 60000, 61000)
+  check("below it, for a fall", down and down.dir == "below" and down.market == "crypto")
+
+  price = { NVDA = { price = 189.99 }, ["BTC/USD"] = { price = 1, mid = 60500 } }
+  alerts.step()
+  eq("both markets are asked, only for the alerts' symbols", table.concat(asked, " "), "stocks:NVDA crypto:BTC/USD")
+  check("nothing reached: the crypto price is the midpoint", #notes == 0 and #alerts.waiting() == 2, vim.inspect(notes))
+  asked = {}
+  alerts.step()
+  eq("not again before it is due", #asked, 0)
+
+  local q190 = { NVDA = { price = 190.12, at = os.time() } }
+  alerts.feed("crypto", q190)
+  eq("the other market's quotes don't count", #alerts.waiting(), 2)
+  alerts.feed("stocks", q190)
+  eq("reached: one message", table.concat(notes, "|"), "ticker: NVDA rose to 190.12 (alert at 190.00)")
+  eq("and it no longer waits", #alerts.waiting(), 1)
+  check("it stays marked until you look", select(2, alerts.of "NVDA") ~= nil)
+  alerts.feed("stocks", q190)
+  eq("it fires once", #notes, 1)
+
+  -- another Neovim shares the file
+  alerts.retry()
+  check("read back from disk", #alerts.waiting() == 1 and select(2, alerts.of "NVDA") ~= nil)
+  alerts.seen "NVDA"
+  eq("looking at the symbol clears the mark", select(2, alerts.of "NVDA"), nil)
+  local f = io.open(alerts.path(), "w")
+  f:write '{"waiting":[{"sym":"AAPL","market":"stocks","price":250,"dir":"above","set":1},{"sym":"x\\u001b[2J"},7],"fired":3}'
+  f:close()
+  alerts.sync()
+  check("what another one wrote is picked up, junk is not", #alerts.waiting() == 1 and alerts.waiting()[1].sym == "AAPL")
+
+  -- in the background, a message waits until this Neovim is in front
+  notes, front = {}, false
+  alerts.feed("stocks", { AAPL = { price = 251, at = os.time() } })
+  check("not announced in the background", #notes == 0 and alerts.running())
+  front = true
+  alerts.step()
+  eq("but once in front", #notes, 1)
+  check("then the checks stop", not alerts.running())
+  alerts.seen "AAPL"
+  check("with nothing left, the file goes", not vim.uv.fs_stat(alerts.path()))
+
+  -- between two checks: the minute's and the day's highs and lows count when their bar began after the alert was set
+  notes = {}
+  local a = alerts.set("NVDA", 180, 184.2)
+  local now = os.time()
+  alerts.feed("stocks", { NVDA = { price = 184, at = now, min_t = a.set - 60, min_high = 185, min_low = 179 } })
+  eq("a low from before the alert doesn't count", #notes, 0)
+  alerts.feed("stocks", { NVDA = { price = 184, at = now, min_t = a.set, min_high = 185, min_low = 179.5 } })
+  eq("one after it does", notes[1], "ticker: NVDA fell to 179.50 (alert at 180.00), now 184.00")
+  alerts.seen "NVDA"
+  notes, a = {}, alerts.set("NVDA", 190, 184)
+  alerts.feed("stocks", { NVDA = { price = 191, at = now, day_t = a.set, high = 195, low = 183 } })
+  eq("the price now comes before the day's high", notes[1], "ticker: NVDA rose to 191.00 (alert at 190.00)")
+  alerts.seen "NVDA"
+
+  -- outside market hours: one look, for what happened while Neovim was closed
+  notes, in_hours = {}, false
+  alerts.set("AMD", 250, 241)
+  alerts.feed("stocks", { AMD = { price = 242, at = now } })
+  alerts.feed("stocks", { AMD = { price = 255, at = now } })
+  eq("after hours, alerts wait for the market to open", #notes, 0)
+  asked = {}
+  alerts.step()
+  eq("and nothing is asked", #asked, 0)
+  in_hours = true
+  alerts.feed("stocks", { AMD = { price = 255, at = now }, MSFT = { price = 1 } })
+  eq("then they fire", notes[1], "ticker: AMD rose to 255.00 (alert at 250.00)")
+
+  -- several at once make one line; an alert for a symbol on no watchlist leaves no mark behind
+  alerts.set("AMD", 260, 255)
+  alerts.set("MSFT", 500, 510)
+  alerts.set("ZZZ", 5, 4)
+  notes = {}
+  alerts.feed("stocks", { AMD = { price = 261 }, MSFT = { price = 499 }, ZZZ = { price = 6 } })
+  eq("several at once", notes[1], "ticker: 3 price alerts: AMD 261.00, MSFT 499.00, ZZZ 6.00")
+  eq("no mark nobody can see", select(2, alerts.of "ZZZ"), nil)
+  alerts.seen "AMD"
+  alerts.seen "MSFT"
+
+  -- when the checks fail
+  alerts.set("NVDA", 190, 184)
+  alerts.retry()
+  notes, asked, fail = {}, {}, { kind = "auth", status = 403 }
+  alerts.step()
+  check("a rejected key is said", notes[1] and notes[1]:find("rejected the key", 1, true), notes[1])
+  alerts.step()
+  check("once, and not asked again at once", #notes == 1 and #asked == 1)
+  fail = { kind = "net", msg = "timeout" }
+  alerts.retry()
+  alerts.step()
+  check("a network error stays quiet", #notes == 1 and alerts.health("stocks").err == "timeout")
+  key, fail, asked = nil, nil, {}
+  alerts.retry()
+  alerts.step()
+  eq("without a key, stocks aren't asked for", #asked, 0)
+  key = { id = "PKTEST", secret = "test" }
+
+  -- the commands
+  notes = {}
+  price = { TSLA = { price = 431.8 }, ["SOL/USD"] = { price = 150, mid = 151 } }
+  ticker.command { "alert", "tsla", "+10%" }
+  eq(":Ticker alert asks for the price first", notes[1], "ticker: alert set for when TSLA rises to 474.98")
+  ticker.command { "alert", "sol", "140" }
+  eq("a coin by its short name", notes[2], "ticker: alert set for when SOL falls to 140.00")
+  ticker.command { "alert", "NOPE", "1" }
+  eq("a symbol Alpaca doesn't have", notes[3], "ticker: Alpaca has no price for NOPE")
+  ticker.command { "alert", "TSLA", "soon" }
+  check("not a price", notes[4]:find('"soon" isn\'t a price', 1, true), notes[4])
+  eq("completes subcommands", table.concat(ticker.complete("al", "Ticker al"), " "), "alert alerts")
+  eq("completes symbols", table.concat(ticker.complete("a", "Ticker alert a"), " "), "AAPL AAVE AMD AMZN AVAX AVGO")
+  eq("but not after one", #ticker.complete("", "Ticker alert NVDA "), 0)
+
+  local real_select, real_input, shown = vim.ui.select, vim.ui.input, nil
+  vim.ui.select = function(items, opts, cb)
+    shown = vim.tbl_map(opts.format_item, items)
+    cb(items[2])
+  end
+  ticker.command { "alerts" }
+  eq("the list", table.concat(shown, " | "), "NVDA rises to 190.00 | SOL falls to 140.00 | TSLA rises to 474.98")
+  check("choosing one removes it", #alerts.waiting() == 2 and notes[#notes]:find("removed", 1, true), notes[#notes])
+  for _, w in ipairs(alerts.waiting()) do
+    alerts.remove(w)
+  end
+  ticker.command { "alerts" }
+  check("an empty list says how to set one", notes[#notes]:find("Press a", 1, true), notes[#notes])
+
+  -- in the views
+  alpaca.new, keys.alpaca = real_new, real_alpaca
+  ticker.setup { provider = "sim", renderer = "blocks" }
+  store.init(true)
+  S.sym, S.period = nil, 1
+  ticker.open()
+  vim.wait(3000, function()
+    return store.status.state == "live" and store.bars.SPY ~= nil
+  end, 20)
+  local prompt, typed
+  vim.ui.input = function(opts, cb)
+    prompt = opts
+    cb(typed)
+  end
+  local function board()
+    return texts(S.board.buf, S.board.ns)
+  end
+  local function hold(sym, p) -- the simulator moves prices; hold one still
+    local s = store.provider:sym(sym)
+    s.price, s.base, s.vol = p, p, 0
+  end
+  local v0 = store.view("SPY", 1, S.board.cw)
+  local mid = (math.min(unpack(v0.vals)) + math.max(unpack(v0.vals))) / 2
+  typed = fmt.plain(mid)
+  if typed == fmt.plain(store.quotes.SPY.price) then
+    typed = fmt.plain(mid + 0.5)
+  end
+  api.nvim_feedkeys("a", "x", false)
+  check("a asks, with the price now", prompt and prompt.prompt:find("Alert for SPY (now ", 1, true) and not prompt.default)
+  local all = board()
+  local target = fmt.price(tonumber(typed))
+  check("the alert shows beside the name", all[1]:find("SPY   \u{F009C} " .. target, 1, true), all[1])
+  check("on its card", table.concat(all, "\n"):find("SPY \u{F009C} ", 1, true))
+  local on_line
+  for _, l in pairs(all) do
+    on_line = on_line or l:find("┄", 1, true) and l:find(target, 1, true)
+  end
+  check("and as a line on the chart, with its price", on_line)
+  for i, l in pairs(all) do
+    check("board line " .. i .. " still fits", vim.fn.strwidth(l) <= S.board.w + 1, l)
+  end
+  api.nvim_feedkeys("hhh", "x", false)
+  typed = ""
+  api.nvim_feedkeys("a", "x", false)
+  check("at the crosshair, it starts with the price there", prompt.default and tonumber(prompt.default), prompt.default)
+  api.nvim_feedkeys(vim.keycode "<Esc>", "x", false)
+
+  ticker.sidebar()
+  local side_text = texts(S.side.buf, S.side.ns)
+  check("a bell in the sidebar", side_text[3]:find("SPY \u{F009C} ", 1, true), side_text[3])
+  for i, l in pairs(side_text) do
+    check("sidebar line " .. i .. " still fits", vim.fn.strwidth(l) <= S.side.W, l)
+  end
+
+  alerts.remove(alerts.waiting()[1])
+  local qqq = store.quotes.QQQ.price
+  alerts.set("QQQ", tonumber(fmt.plain(qqq + 5)), qqq)
+  hold("QQQ", qqq + 6)
+  notes = {}
+  store.refresh_now()
+  vim.wait(2000, function()
+    return #notes > 0
+  end, 20)
+  check("the view's own prices fire it", notes[1] and notes[1]:find("QQQ rose to", 1, true), notes[1])
+  check("the card's bell rings", table.concat(board(), "\n"):find("QQQ \u{F009E} ", 1, true))
+  ui_mod.cycle(1)
+  check("its header says what happened", board()[1]:find("\u{F009E} rose to ", 1, true), board()[1])
+  ui_mod.cycle(1)
+  check("moving on clears it", not table.concat(board(), "\n"):find("\u{F009E}", 1, true))
+
+  -- alerts less than a chart row apart share a line, so that every line has its price beside it
+  local draw_mod = require "ticker.ui.draw"
+  local function rows_of(prices, now)
+    local out = {}
+    for r, line in vim.spairs(draw_mod.alert_rows(prices, 100, 110, 10, now)) do -- each row is 1 high
+      out[#out + 1] = ("%d:%g+%d"):format(r, line.price, line.more)
+    end
+    return table.concat(out, " ")
+  end
+  eq("two on one row share a line, the nearest one's", rows_of({ 105.2, 105.9 }, 104), "5:105.2+1")
+  eq("nearest from above too", rows_of({ 105.2, 105.9 }, 107), "5:105.9+1")
+  eq("also across a row's edge", rows_of({ 104.9, 105.1 }, 104), "6:104.9+1")
+  eq("a row apart, each has its own", rows_of({ 104.5, 105.5 }, 104), "5:105.5+0 6:104.5+0")
+  eq("beyond the chart, none", rows_of({ 99, 111 }, 104), "")
+  local label = {}
+  draw_mod.price_label(label, 5, { w = 32, fmt = fmt.price }, 20, { price = 105.2, more = 1 }, 100, 110, 10)
+  eq("the label says there is another", table.concat(vim.tbl_map(function(c)
+    return c[1]
+  end, label)), "   105.20 +1")
+  label = {}
+  draw_mod.price_label(label, 5, { w = 32, fmt = fmt.price }, 20, { price = 46974.79, more = 1 }, 1, 2, 10)
+  eq("unless it doesn't fit", table.concat(vim.tbl_map(function(c)
+    return c[1]
+  end, label)), "   46,974.79")
+
+  -- the popup: shown with Neovim's own vim.notify, left to a notification plugin otherwise
+  local popup = require "ticker.ui.popup"
+  local function popups()
+    return vim.tbl_map(function(win)
+      return table.concat(api.nvim_buf_get_lines(api.nvim_win_get_buf(win), 0, -1, false), "|")
+    end, popup.windows())
+  end
+  check("a replaced vim.notify is a plugin's", not alerts.plain_notify())
+  eq("so the alerts above made no popup", #popup.windows(), 0)
+  local ours = vim.notify
+  vim.notify = setmetatable({}, { __call = function() end })
+  check("nvim-notify's is a table", not alerts.plain_notify())
+  vim.notify = real_notify
+  check("Neovim's own is known", alerts.plain_notify())
+  alerts.set("QQQ", 1000, 900)
+  local win0 = api.nvim_get_current_win()
+  alerts.feed("sim", { QQQ = { price = 1001 } })
+  vim.notify = ours
+  local at = fmt.price(1000)
+  eq("one popup", #popup.windows(), 1)
+  check(
+    "with what happened",
+    popups()[1]:find("\u{F009E}  QQQ rose to 1,001.00 |", 1, true) and popups()[1]:find("alert at " .. at .. " · ", 1, true),
+    popups()[1]
+  )
+  eq("which doesn't take the cursor", api.nvim_get_current_win(), win0)
+  local conf = api.nvim_win_get_config(popup.windows()[1])
+  check("over the board", conf.zindex > api.nvim_win_get_config(S.board.win).zindex)
+  local function fired(sym, n)
+    return { sym = sym, market = "sim", price = n, at = n, dir = "below", fired = os.time() }
+  end
+  popup.show { fired("AMD", 1), fired("TSM", 2) }
+  eq("several stack", #popup.windows(), 3)
+  local r1, r2 = unpack(vim.tbl_map(function(win)
+    return api.nvim_win_get_position(win)[1]
+  end, popup.windows()))
+  check("without overlapping", r2 - r1 >= 4, r1 .. " " .. r2)
+  local many = {}
+  for n = 1, 9 do
+    many[n] = fired("AMD", n)
+  end
+  popup.show(many)
+  check("many are counted", #popup.windows() == 4 and popups()[4]:find("6 more price alerts", 1, true), popups()[4])
+  popup.SECONDS = 0.05
+  popup.clear()
+  popup.show { fired("AMD", 1) }
+  check("one shows", #popup.windows() == 1)
+  vim.wait(500, function()
+    return #popup.windows() == 0
+  end, 10)
+  eq("and goes by itself", #popup.windows(), 0)
+  popup.SECONDS = 10
+  alerts.seen "QQQ"
+
+  -- :checkhealth
+  local reports, real_health = {}, vim.health
+  alerts.set("NVDA", 9999, 184)
+  vim.health = setmetatable({}, {
+    __index = function()
+      return function(msg)
+        reports[#reports + 1] = msg
+      end
+    end,
+  })
+  require("ticker.health").check()
+  vim.health = real_health
+  check("checkhealth lists them", table.concat(reports, "\n"):find("1 waiting on sim (NVDA)", 1, true))
+  alerts.remove(alerts.waiting()[1])
+
+  -- the hints for both keys, where they work
+  local hints_mod = require "ticker.ui.hints"
+  hints_mod.toggle()
+  local ribbon = board()
+  check("the board hints at a", ribbon[#ribbon]:find("a alert", 1, true), ribbon[#ribbon])
+  hints_mod.toggle()
+
+  vim.ui.select, vim.ui.input = real_select, real_input
+  require("ticker.sidebar").close()
+  ticker.close()
+  vim.wait(100)
+  eq("nothing left running", alerts.running(), false)
+  alerts.can_tell, time.session, vim.notify, store.market = real_tell, real_session, real_notify, nil
+end
+
 ---------------------------------------------------------------- report
 
-print(("%d passed, %d failed"):format(passed, #failed))
+io.stdout:write(("\n%d passed, %d failed\n"):format(passed, #failed))
 for _, f in ipairs(failed) do
-  print("  FAIL " .. f)
+  io.stdout:write("  FAIL " .. f .. "\n")
 end
 vim.cmd(#failed == 0 and "qa!" or "cq!")

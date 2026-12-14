@@ -81,7 +81,12 @@ function M.lines(owner, o)
   local W, H = pixels(o.cw, o.H)
   local lw = math.max(1.6, H / 110)
 
-  local key = series_key({ o.cw, o.H, W, H, color, P.rule }, v)
+  local alerts = draw.alert_rows(o.alerts, bot, top, o.H, v.vals[v.n])
+  local marks = {}
+  for r = 1, o.H do
+    marks[#marks + 1] = alerts[r] and alerts[r].price
+  end
+  local key = series_key({ o.cw, o.H, W, H, color, P.rule, P.warn, table.concat(marks, ";") }, v)
   if img.key ~= key then
     img.rgba = require("ticker.raster").area {
       vals = v.vals,
@@ -94,6 +99,8 @@ function M.lines(owner, o)
       h = H,
       color = color,
       rule = draw.mix(P.faint, P.bg, 20),
+      marks = marks,
+      mark = P.warn,
       lw = lw,
       dot = true,
     }
@@ -102,7 +109,7 @@ function M.lines(owner, o)
   end
 
   local hair = o.col and crosshair(owner, img, o, bot, top, color, lw)
-  local cells, empty = hl(id_color(img), P.bg), hl(nil)
+  local cells = hl(id_color(img), P.bg)
   local hair_cells = hair and hl(id_color(hair.img), P.bg)
   local lines = {}
   for r = 1, o.H do
@@ -114,12 +121,7 @@ function M.lines(owner, o)
         push(line, kitty.cell(r - 1, i - 1), cells, o.action)
       end
     end
-    if o.labels and (r == 1 or r == o.H or r == math.ceil(o.H / 2)) then
-      local x = bot + (top - bot) * ((o.H - r) + 0.5) / o.H
-      local label = o.labels.fmt(x)
-      push(line, string.rep(" ", o.labels.w - o.cw - draw.strw(label)), empty)
-      push(line, label, hl(P.dim))
-    end
+    draw.price_label(line, r, o.labels, o.cw, alerts[r], bot, top, o.H)
     lines[r] = line
   end
   return lines

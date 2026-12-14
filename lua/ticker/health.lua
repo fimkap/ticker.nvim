@@ -80,6 +80,30 @@ function M.check()
     h.info "Feed is idle (no Ticker view is open)"
   end
 
+  h.start "ticker.nvim: price alerts"
+  local alerts = require "ticker.alerts"
+  alerts.sync()
+  local waiting = { stocks = {}, crypto = {}, sim = {} }
+  for _, a in ipairs(alerts.waiting()) do
+    table.insert(waiting[a.market], a.sym)
+  end
+  for _, market in ipairs { "stocks", "crypto", "sim" } do
+    local syms, state = waiting[market], alerts.health(market)
+    if #syms > 0 then
+      local line = ("%d waiting on %s (%s)"):format(#syms, market, table.concat(vim.fn.uniq(syms), ", "))
+      if market == "stocks" and not creds then
+        h.warn(line .. ": not checked without a key", { "Run :Ticker connect" })
+      elseif state.err then
+        h.warn(("%s: the last check failed (%s)"):format(line, state.err))
+      else
+        h.ok(line .. (state.ok and (", last checked " .. os.date("%H:%M:%S", state.ok)) or ", not checked yet"))
+      end
+    end
+  end
+  if #alerts.waiting() == 0 then
+    h.info "None set. Press a on a symbol, or :Ticker alert NVDA 190"
+  end
+
   h.start "ticker.nvim: charts"
   local kitty = require "ticker.kitty"
   if kitty.enabled() then

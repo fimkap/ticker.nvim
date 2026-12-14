@@ -6,7 +6,7 @@ trap 'rm -rf "$dir"' EXIT
 cd "$(dirname "$0")/.."
 VOLT="${VOLT:-$HOME/.local/share/nvim/lazy/volt}" BASE46_CACHE="${BASE46_CACHE:-$HOME/.local/share/nvim/base46/}" \
   XDG_DATA_HOME="$dir/data" XDG_CACHE_HOME="$dir/cache" XDG_STATE_HOME="$dir/state" \
-  nvim --headless --clean -l tests/run.lua
+  nvim --headless --clean -c "luafile tests/run.lua" -c "cq!"
 
 # mouse and keyboard, with Neovim's event loop running
 VOLT="${VOLT:-$HOME/.local/share/nvim/lazy/volt}" BASE46_CACHE="${BASE46_CACHE:-$HOME/.local/share/nvim/base46/}" \

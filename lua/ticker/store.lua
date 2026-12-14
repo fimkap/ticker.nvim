@@ -52,7 +52,7 @@ local function notify(what)
   end
 end
 
-local function clean_sym(s)
+function M.clean_sym(s)
   s = type(s) == "string" and s:upper() or nil
   return s and #s <= 15 and s:match "^[A-Z0-9][A-Z0-9%./%-]*$" or nil
 end
@@ -206,7 +206,7 @@ function M.init(force)
   M.list, M.info = {}, {}
   local meta = require "ticker.meta"
   for _, entry in ipairs(mode == "crypto" and o.crypto or o.stocks) do
-    local sym = clean_sym(type(entry) == "table" and entry[1] or entry)
+    local sym = M.clean_sym(type(entry) == "table" and entry[1] or entry)
     if sym and not M.info[sym] then
       M.list[#M.list + 1] = sym
       M.info[sym] = meta.info(sym, entry)
@@ -236,6 +236,7 @@ end
 -- Re-read keys and settings, switching mode if needed, and tell the views to rebuild.
 function M.reload()
   require("ticker.keys").reset()
+  require("ticker.alerts").retry()
   M.init(true)
   notify { reset = true }
 end
@@ -334,6 +335,16 @@ local function newest_trade()
   return t > 0 and t or nil
 end
 
+-- The price shown for quote `q` of "stocks" or "crypto", and when it was the price: the bid/ask midpoint where
+-- configured and while the market is `open`, so a stock's official close stays on screen overnight; else the last
+-- trade.
+function M.shown_price(kind, q, open)
+  if cfg.options.price[kind] == "mid" and open and q.mid then
+    return q.mid, os.time()
+  end
+  return q.price, q.t
+end
+
 local function fetch_quotes()
   inflight.quotes = true
   local mode = M.mode
@@ -348,17 +359,11 @@ local function fetch_quotes()
     end
     backoff = 0
 
-    -- show the bid/ask midpoint where configured; stocks only while the market is open,
-    -- so the official close stays on screen overnight
-    local kind = M.provider.crypto and "crypto" or "stocks"
-    local use_mid = cfg.options.price[kind] == "mid" and live()
-
+    local kind, open = M.provider.crypto and "crypto" or "stocks", live()
     local moved = false
     for sym, nq in pairs(q) do
       nq.last = nq.price
-      if use_mid and nq.mid then
-        nq.price = nq.mid
-      end
+      nq.price, nq.at = M.shown_price(kind, nq, open)
       local old = M.quotes[sym]
       if old and old.price ~= nq.price then
         M.flash[sym] = nq.price > old.price and "up" or "down"
@@ -373,6 +378,7 @@ local function fetch_quotes()
       M.status = { state = "live", as_of = os.time() }
     end
     M.pulse = not M.pulse
+    require("ticker.alerts").feed(M.mode, q)
     notify { quotes = true }
 
     if moved then
@@ -467,6 +473,7 @@ end
 
 function M.subscribe(id, fn)
   M.init()
+  require("ticker.alerts").start()
   subs[id] = fn
   if not timer then
     timer = vim.uv.new_timer()

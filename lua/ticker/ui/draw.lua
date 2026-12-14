@@ -245,8 +245,54 @@ function M.chart_range(v)
   return lo - span * 0.14, hi + span * 0.06
 end
 
+-- The lines for the alert prices `prices` on a chart `H` rows tall whose last price is `now`: row -> { price, more },
+-- leaving out those beyond the chart's range. A row has room for one price label, so alerts less than a row apart
+-- share the line of the one nearest to `now`, and `more` counts the others.
+function M.alert_rows(prices, bot, top, H, now)
+  local near = vim.tbl_filter(function(x)
+    return x > bot and x < top
+  end, prices or {})
+  table.sort(near, function(a, b)
+    return math.abs(a - now) < math.abs(b - now)
+  end)
+  local out = {}
+  for _, x in ipairs(near) do
+    local r = math.min(H, math.floor((top - x) / (top - bot) * H) + 1)
+    local line = out[r]
+    for _, other in pairs(out) do
+      line = line or math.abs(x - other.price) < (top - bot) / H and other
+    end
+    if line then
+      line.more = line.more + 1
+    else
+      out[r] = { price = x, more = 0 }
+    end
+  end
+  return out
+end
+
+-- The price label on the right of chart row r: an alert's price on its line (with "+1" when it stands for another
+-- one too), else the scale on the first, middle and last rows. `labels` is { w, fmt }, `cw` the chart's width.
+function M.price_label(line, r, labels, cw, alert, bot, top, H)
+  local x = alert and alert.price
+    or (r == 1 or r == H or r == math.ceil(H / 2)) and bot + (top - bot) * ((H - r) + 0.5) / H
+  if labels and x then
+    local label, room = labels.fmt(x), labels.w - cw
+    local more = alert and alert.more > 0 and " +" .. alert.more or ""
+    if M.strw(label .. more) >= room then
+      more = ""
+    end
+    M.push(line, string.rep(" ", room - M.strw(label .. more)), M.hl(nil))
+    M.push(line, label, M.hl(alert and P.warn or P.dim))
+    if more ~= "" then
+      M.push(line, more, M.hl(P.dim))
+    end
+  end
+end
+
 -- H rows of an area chart drawn with eighth blocks.
 -- o: { v = view or nil, H, cw, col = crosshair column, action, labels = { w, fmt } (price labels on the right),
+--      alerts = prices to draw a line at,
 --      message = text shown while there is no data, spinner = a spinner frame before it while loading }
 function M.chart(o)
   local hl, push = M.hl, M.push
@@ -285,6 +331,7 @@ function M.chart(o)
   local c = v.vals[v.n] >= (v.ref or v.vals[1]) and P.up or P.down
   local base_row = v.ref and H - math.floor((level(v.ref) - 1) / 8) or nil
   local dotted, hair = hl(P.rule), hl(P.dim)
+  local alerts = M.alert_rows(o.alerts, bot, top, H, v.vals[v.n])
   local col = o.col
 
   for r = 1, H do
@@ -295,12 +342,15 @@ function M.chart(o)
     -- the top cell of each column is the line itself
     local cap, cap_hot = hl(M.tint(c, 0.92)), hl(c)
     local below = (H - r) * 8
+    local alert = alerts[r]
     local line = {}
 
     for i = 1, cw do
       local fill = i <= v.n and levels[i] - below or 0
       local hot = i == col
-      if fill >= 8 then
+      if alert and not hot and (fill >= 8 or fill <= 0) then
+        push(line, "┄", hl(M.tint(P.warn, 0.75), fill >= 8 and M.tint(c, a) or nil), o.action)
+      elseif fill >= 8 then
         push(line, hot and "┊" or " ", hot and body_hot or body, o.action)
       elseif fill > 0 then
         push(line, M.EIGHTHS[fill], hot and cap_hot or cap, o.action)
@@ -313,12 +363,7 @@ function M.chart(o)
       end
     end
 
-    if o.labels and (r == 1 or r == H or r == math.ceil(H / 2)) then
-      local x = bot + (top - bot) * ((H - r) + 0.5) / H
-      local label = o.labels.fmt(x)
-      push(line, string.rep(" ", o.labels.w - cw - M.strw(label)), empty)
-      push(line, label, hl(P.dim))
-    end
+    M.price_label(line, r, o.labels, cw, alert, bot, top, H)
     lines[r] = line
   end
   return lines

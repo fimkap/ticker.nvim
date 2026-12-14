@@ -8,6 +8,7 @@ local chart = require "ticker.ui.chart"
 local price = require "ticker.ui.price"
 local ui = require "ticker.ui"
 local cursor = require "ticker.ui.cursor"
+local alerts = require "ticker.ui.alerts"
 local fmt = require "ticker.format"
 local cfg = require "ticker.config"
 
@@ -55,11 +56,17 @@ end
 
 ---------------------------------------------------------------- header
 
--- The name and symbol; the feed's state on the right.
+-- The name, symbol and alerts; the feed's state on the right.
 function M.header()
   local P = draw.palette()
   local right = draw.status(store, false, { "ticker.board", "header" })
-  local left = draw.name_line(store.info[S.sym], B.w - draw.width(right) - 2, hl(P.text, nil, true), hl(P.dim))
+  local room = B.w - draw.width(right) - 2
+  local left = draw.name_line(store.info[S.sym], room, hl(P.text, nil, true), hl(P.dim))
+  local note = alerts.note(S.sym, room - draw.width(left) - 3)
+  if #note > 0 then
+    left[#left + 1] = { "   ", hl(nil) }
+    vim.list_extend(left, note)
+  end
   if store.mode == "locked" then
     left = { { "Stocks", hl(P.text, nil, true) }, { ("  %d in your watchlist"):format(#store.list), hl(P.dim) } }
   end
@@ -149,6 +156,7 @@ function M.chart()
     action = chart_action,
     message = message,
     spinner = spinner,
+    alerts = alerts.prices(S.sym),
     labels = {
       w = B.w,
       fmt = function(x)
@@ -283,7 +291,9 @@ local function card_charts()
   for _, sym in ipairs(store.list) do
     local q = store.quotes[sym]
     local _, pct = store.day_change(sym)
-    textw = math.max(textw, strw(store.info[sym].label), strw(q and fmt.price(q.price) or "—"))
+    local bell = alerts.bell(sym)
+    textw = math.max(textw, strw(store.info[sym].label) + (bell and strw(bell) + 1 or 0))
+    textw = math.max(textw, strw(q and fmt.price(q.price) or "—"))
     textw = math.max(textw, pct and strw(fmt.pct(pct)) or 0)
   end
   local cols = math.min(10, B.card_w - 4 - textw - 2)
@@ -316,8 +326,13 @@ local function card_line(sym, kind, charts)
   local d, pct = store.day_change(sym)
   local c = d and (d >= 0 and P.up or P.down) or P.faint
   local left
+  local bell = { "", hl(nil, bg), act }
   if kind == 1 then
     left = { info.label, hl(selected and P.accent or locked and P.dim or P.text, bg, true), act }
+    local icon, color = alerts.bell(sym)
+    if icon then
+      bell = { " " .. icon, hl(color, bg), act }
+    end
   elseif kind == 2 then
     local flash = store.flash[sym]
     local price_fg = flash == "up" and P.up or flash == "down" and P.down or P.text
@@ -341,7 +356,8 @@ local function card_line(sym, kind, charts)
   return {
     { "  ", hl(nil, bg), act },
     left,
-    { string.rep(" ", math.max(0, inner - strw(left[1]) - strw(right[1]))), hl(nil, bg), act },
+    bell,
+    { string.rep(" ", math.max(0, inner - strw(left[1]) - strw(bell[1]) - strw(right[1]))), hl(nil, bg), act },
     right,
     { "  ", hl(nil, bg), act },
   }
@@ -475,12 +491,19 @@ local function toggle_inspect()
   end
 end
 
+local function set_alert()
+  local v = view()
+  ui.set_alert(v, cross(v))
+end
+
 -- the hints in display order; `keep` ranks them: the lowest go first when the line is short
 -- stylua: ignore
 local HINTS = {
   { icon = "period",  key = "1-6", label = "period",  keep = 5, run = function() ui.set_period(S.period % #store.periods + 1) end, data = true },
   { icon = "inspect", key = "h l", label = "inspect", keep = 3, run = toggle_inspect, data = true },
   { icon = "next",    key = "⇥",   label = "next",    keep = 4, run = function() ui.cycle(1) end, data = true },
+  { icon = "alert",   key = "a",   label = "alert",   keep = 4, run = later(set_alert), data = true },
+  { icon = "list",    key = "A",   label = "alert list", keep = 1, run = later(alerts.list), data = true },
   { icon = "market",  key = "m",   label = "market",  keep = 2, run = function() store.toggle_market() end, live = true },
   { icon = "sidebar", key = "s",   label = "sidebar", keep = 2, run = later(function() require("ticker.sidebar").toggle() end) },
   { icon = "connect", key = "c",   label = "connect", keep = 1, run = later(function() require("ticker").connect() end), keyless = true },
@@ -604,6 +627,9 @@ end
 
 local function cleanup()
   show_cursor()
+  if not B.reopen then
+    require("ticker.alerts").seen(S.sym)
+  end
   store.unsubscribe "board"
   chart.release "board"
   vim.on_key(nil, B.key_ns)
@@ -727,6 +753,8 @@ local function set_keys()
       store.open_signup()
     end
   end)
+  map("a", set_alert)
+  map("A", alerts.list)
   map("m", store.toggle_market)
   map("R", store.refresh_now)
   map("?", function()

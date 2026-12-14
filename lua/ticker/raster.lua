@@ -91,6 +91,8 @@ end
 ---@field lw number? stroke width in pixels
 ---@field dash integer? length of the reference line's dashes in pixels
 ---@field dot boolean? mark the last point (the live price)
+---@field marks number[]? values to draw a dashed line at, over the fill (price alerts)
+---@field mark string? "#rrggbb" of those lines
 
 -- Returns the image as an RGBA string (straight alpha, rows top to bottom).
 ---@param o ticker.AreaOpts
@@ -182,6 +184,24 @@ function M.area(o)
         local i = (py * W + px) * 4
         if math.floor(px / dash) % 2 == 0 and (split or buf[i + 3] < 8) then
           over(buf, i, rule, 0.8)
+        end
+      end
+    end
+  end
+
+  -- the alerts: longer dashes than the reference line's, over the fill as well
+  for _, x in ipairs(o.marks or {}) do
+    local y = (o.top - x) * scale
+    if y > 0 and y < H then
+      local mark = rgb3(o.mark)
+      local dash = math.max(3, math.floor(cell / 2 + 0.5))
+      local thick = math.max(1, math.floor(lw * 0.6 + 0.5))
+      local y0 = clamp(math.floor(y - thick / 2 + 0.5), 0, H - thick)
+      for py = y0, y0 + thick - 1 do
+        for px = 0, W - 1 do
+          if math.floor(px / dash) % 2 == 0 then
+            over(buf, (py * W + px) * 4, mark, 0.75)
+          end
         end
       end
     end
